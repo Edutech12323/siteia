@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SiteGen — Crie seu site com IA</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+  <!-- NAVBAR -->
+  <nav class="nav">
+    <div class="nav-inner">
+      <span class="logo">SiteGen</span>
+      <div class="nav-links">
+        <a href="#como-funciona">Como funciona</a>
+        <a href="#exemplos">Exemplos</a>
+        <a href="#precos">Preços</a>
+        <button class="btn-outline" onclick="openModal('login')">Entrar</button>
+        <button class="btn-primary" onclick="openModal('register')">Criar conta</button>
+      </div>
+      <button class="menu-toggle" id="menuToggle" aria-label="Menu">☰</button>
+    </div>
+    <div class="nav-mobile" id="navMobile">
+      <a href="#como-funciona">Como funciona</a>
+      <a href="#exemplos">Exemplos</a>
+      <a href="#precos">Preços</a>
+      <button class="btn-outline" onclick="openModal('login')">Entrar</button>
+      <button class="btn-primary" onclick="openModal('register')">Criar conta</button>
+    </div>
+  </nav>
+
+  <!-- HERO -->
+  <section class="hero">
+    <div class="hero-inner">
+      <div class="hero-badge">✦ Powered by GPT-4o</div>
+      <h1>Descreva sua empresa.<br><span>A IA cria seu site.</span></h1>
+      <p class="hero-sub">
+        Sem designer. Sem código. Só escreva o que você faz<br>
+        e receba um site profissional em segundos.
+      </p>
+      <div class="prompt-box" id="heroPromptBox">
+        <textarea
+          id="heroPrompt"
+          placeholder="Ex: Clínica odontológica moderna em São Paulo, especializada em estética dental. Queremos transmitir confiança e ter formulário de agendamento..."
+          rows="3"
+        ></textarea>
+        <button class="btn-primary btn-lg" id="heroGenBtn" onclick="handleHeroGenerate()">
+          <span id="heroGenLabel">Gerar meu site →</span>
+          <span id="heroGenLoader" class="loader" style="display:none"></span>
+        </button>
+      </div>
+      <p class="hero-hint">Grátis para testar · Sem cartão de crédito</p>
+    </div>
+  </section>
+
+  <!-- RESULTADO DO SITE GERADO -->
+  <section class="result-section" id="resultSection" style="display:none">
+    <div class="container">
+      <div class="result-header">
+        <h2>Seu site foi gerado ✦</h2>
+        <div class="result-actions">
+          <button class="btn-outline" onclick="copyCode()">Copiar HTML</button>
+          <button class="btn-primary" onclick="downloadCode()">Baixar site</button>
+        </div>
+      </div>
+      <div class="result-tabs">
+        <button class="tab active" data-tab="preview" onclick="switchTab('preview')">Preview</button>
+        <button class="tab" data-tab="code" onclick="switchTab('code')">Código HTML</button>
+      </div>
+      <div class="tab-content" id="tabPreview">
+        <iframe id="previewFrame" class="preview-frame" title="Preview do site gerado"></iframe>
+      </div>
+      <div class="tab-content" id="tabCode" style="display:none">
+        <pre class="code-block" id="codeBlock"></pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- COMO FUNCIONA -->
+  <section class="section" id="como-funciona">
+    <div class="container">
+      <h2 class="section-title">Como funciona</h2>
+      <div class="steps-grid">
+        <div class="step-card">
+          <div class="step-num">01</div>
+          <h3>Descreva</h3>
+          <p>Escreva sobre sua empresa, serviços, público-alvo e estilo desejado.</p>
+        </div>
+        <div class="step-card">
+          <div class="step-num">02</div>
+          <h3>A IA gera</h3>
+          <p>Nossa IA cria o HTML, CSS e os textos em segundos, pensado para você.</p>
+        </div>
+        <div class="step-card">
+          <div class="step-num">03</div>
+          <h3>Publique</h3>
+          <p>Baixe o site pronto ou publique direto com um clique.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- EXEMPLOS -->
+  <section class="section section-alt" id="exemplos">
+    <div class="container">
+      <h2 class="section-title">Sites criados por IA</h2>
+      <div class="examples-grid">
+        <div class="example-card" onclick="useExample('Clínica odontológica moderna, estética dental, agendamento online, equipe especializada, localizada em São Paulo.')">
+          <div class="example-icon">🦷</div>
+          <h4>Clínica</h4>
+          <p>Odontologia</p>
+        </div>
+        <div class="example-card" onclick="useExample('Escritório de advocacia especializado em direito empresarial e trabalhista. Seriedade, experiência e resultados.')">
+          <div class="example-icon">⚖️</div>
+          <h4>Advocacia</h4>
+          <p>Jurídico</p>
+        </div>
+        <div class="example-card" onclick="useExample('Restaurante japonês autêntico com delivery. Cardápio variado, ambiente aconchegante, reservas online.')">
+          <div class="example-icon">🍱</div>
+          <h4>Restaurante</h4>
+          <p>Food & Delivery</p>
+        </div>
+        <div class="example-card" onclick="useExample('Loja de roupas femininas com estilo moderno e sustentável. Moda consciente, peças exclusivas, loja online.')">
+          <div class="example-icon">👗</div>
+          <h4>Moda</h4>
+          <p>E-commerce</p>
+        </div>
+        <div class="example-card" onclick="useExample('Academia de musculação e funcional com professores especializados, planos mensais e aulas em grupo.')">
+          <div class="example-icon">💪</div>
+          <h4>Academia</h4>
+          <p>Fitness</p>
+        </div>
+        <div class="example-card" onclick="useExample('Empresa de tecnologia especializada em desenvolvimento de software sob medida, apps e consultoria em TI.')">
+          <div class="example-icon">💻</div>
+          <h4>Tecnologia</h4>
+          <p>Software</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- PREÇOS -->
+  <section class="section" id="precos">
+    <div class="container">
+      <h2 class="section-title">Planos simples</h2>
+      <div class="pricing-grid">
+        <div class="pricing-card">
+          <h3>Grátis</h3>
+          <div class="price">R$ 0</div>
+          <p class="price-desc">Para experimentar</p>
+          <ul>
+            <li>✓ 3 gerações por mês</li>
+            <li>✓ Download do HTML</li>
+            <li>✓ Preview instantâneo</li>
+            <li>✗ Publicação direta</li>
+            <li>✗ Domínio personalizado</li>
+          </ul>
+          <button class="btn-outline btn-full" onclick="openModal('register')">Começar grátis</button>
+        </div>
+        <div class="pricing-card pricing-featured">
+          <div class="pricing-badge">Mais popular</div>
+          <h3>Pro</h3>
+          <div class="price">R$ 49<span>/mês</span></div>
+          <p class="price-desc">Para profissionais</p>
+          <ul>
+            <li>✓ Gerações ilimitadas</li>
+            <li>✓ Publicação com 1 clique</li>
+            <li>✓ Domínio personalizado</li>
+            <li>✓ Edição de código</li>
+            <li>✓ Suporte prioritário</li>
+          </ul>
+          <button class="btn-primary btn-full" onclick="openModal('register')">Assinar Pro</button>
+        </div>
+        <div class="pricing-card">
+          <h3>Empresa</h3>
+          <div class="price">R$ 199<span>/mês</span></div>
+          <p class="price-desc">Para agências</p>
+          <ul>
+            <li>✓ Tudo do Pro</li>
+            <li>✓ Multi-usuários</li>
+            <li>✓ API de acesso</li>
+            <li>✓ White-label</li>
+            <li>✓ SLA garantido</li>
+          </ul>
+          <button class="btn-outline btn-full" onclick="openModal('register')">Falar com vendas</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- FOOTER -->
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span class="logo">SiteGen</span>
+      <p>© 2026 SiteGen. Todos os direitos reservados.</p>
+      <div class="footer-links">
+        <a href="#">Termos</a>
+        <a href="#">Privacidade</a>
+        <a href="#">Contato</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- MODAL -->
+  <div class="modal-overlay" id="modalOverlay" onclick="closeModal()">
+    <div class="modal" onclick="event.stopPropagation()">
+      <button class="modal-close" onclick="closeModal()">✕</button>
+      <div id="modalLogin">
+        <h2>Entrar</h2>
+        <div class="form-group">
+          <label>E-mail</label>
+          <input type="email" id="loginEmail" placeholder="seu@email.com" />
+        </div>
+        <div class="form-group">
+          <label>Senha</label>
+          <input type="password" id="loginPassword" placeholder="••••••••" />
+        </div>
+        <button class="btn-primary btn-full" onclick="handleLogin()">Entrar</button>
+        <p class="modal-switch">Não tem conta? <a onclick="openModal('register')">Criar agora</a></p>
+      </div>
+      <div id="modalRegister" style="display:none">
+        <h2>Criar conta</h2>
+        <div class="form-group">
+          <label>Nome</label>
+          <input type="text" id="regName" placeholder="Seu nome" />
+        </div>
+        <div class="form-group">
+          <label>E-mail</label>
+          <input type="email" id="regEmail" placeholder="seu@email.com" />
+        </div>
+        <div class="form-group">
+          <label>Senha</label>
+          <input type="password" id="regPassword" placeholder="Mínimo 8 caracteres" />
+        </div>
+        <button class="btn-primary btn-full" onclick="handleRegister()">Criar conta grátis</button>
+        <p class="modal-switch">Já tem conta? <a onclick="openModal('login')">Entrar</a></p>
+      </div>
+      <div id="modalMsg" class="modal-msg" style="display:none"></div>
+    </div>
+  </div>
+
+  <!-- TOAST -->
+  <div class="toast" id="toast"></div>
+
+  <script src="js/app.js"></script>
+</body>
+</html>
