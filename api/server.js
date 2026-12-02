@@ -297,7 +297,7 @@ app.use((err, req, res, next) => {
 });
 
 // ── Start ─────────────────────────────────────────────────────────────────
-app.listen(PORT, '127.0.0.1', () => {
+app.listen(PORT, '0.0.0.0', () => {
   console.log(`\n✦ SiteGen API rodando em http://127.0.0.1:${PORT}`);
   console.log(`  Ambiente: ${process.env.NODE_ENV || 'development'}`);
   if (!process.env.GEMINI_API_KEY) {
