@@ -2,7 +2,7 @@
    SITEGEN — Frontend JS
    ============================================= */
 
-const API_BASE = 'http://localhost:3001';
+const API_BASE = 'https://siteia-production-6a07e278.up.railway.app';
 
 // ── Token helpers ──────────────────────────────
 function getToken() { return localStorage.getItem('sg_token'); }
