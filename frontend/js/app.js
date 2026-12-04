@@ -188,7 +188,7 @@ async function handleHeroGenerate() {
     const data = await res.json();
 
     if (!res.ok) {
-      if (res.status === 429 && data.error?.includes('Limite')) {
+      if (res.status === 429 && data.error?.includes('gerações') && getUserPlan() === 'free') {
         showToast('Limite do plano gratuito atingido. Faça upgrade! 🚀');
         setTimeout(() => handleCheckout('pro'), 2000);
       } else {
