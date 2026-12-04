@@ -260,6 +260,11 @@ let currentSiteId = null;
 async function handleHeroGenerate() {
   const prompt = document.getElementById('heroPrompt').value.trim();
   if (!prompt) { showToast('Descreva sua empresa primeiro.'); return; }
+  if (!getToken()) {
+    openModal('register');
+    showToast('Crie uma conta grátis para gerar seu site.', 4000);
+    return;
+  }
 
   const btn    = document.getElementById('heroGenBtn');
   const label  = document.getElementById('heroGenLabel');
@@ -282,6 +287,12 @@ async function handleHeroGenerate() {
     const data = await res.json();
 
     if (!res.ok) {
+      if (res.status === 401) {
+        clearToken(); updateAuthUI();
+        openModal('login');
+        showToast('Sua sessão expirou. Entre de novo.');
+        return;
+      }
       if (res.status === 429 && data.error?.includes('gerações') && getUserPlan() === 'free') {
         showToast('Limite do plano gratuito atingido. Faça upgrade! 🚀');
         setTimeout(() => handleCheckout('pro'), 2000);

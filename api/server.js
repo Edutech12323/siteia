@@ -19,6 +19,8 @@ const crypto      = require('crypto');
 
 const app    = express();
 const PORT   = process.env.PORT || 3001;
+// Railway fica na frente da API: usa o IP real do visitante nos limites
+app.set('trust proxy', 1);
 const stripe = Stripe(process.env.STRIPE_SECRET_KEY);
 
 // ── Upload de logo (memória — max 2MB) ────────────────────────────────────
@@ -504,7 +506,8 @@ app.post('/checkout/confirm', authRequired, async (req, res) => {
 });
 
 // ── POST /generate ────────────────────────────────────────────────────────
-app.post('/generate', generateLimiter, authOptional, upload.single('logo'), async (req, res) => {
+// Precisa de conta: sem login não tem como contar o limite do plano Free
+app.post('/generate', generateLimiter, authRequired, upload.single('logo'), async (req, res) => {
   const prompt = req.body?.prompt;
   if (!prompt || typeof prompt !== 'string')
     return res.status(400).json({ error: 'Prompt é obrigatório.' });
