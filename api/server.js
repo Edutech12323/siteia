@@ -190,6 +190,19 @@ app.use(cors({
   allowedHeaders: ['Content-Type', 'Authorization'],
 }));
 
+// ── Preços do Stripe (mensal e anual) ─────────────────────────────────────
+const PRICE_IDS = {
+  pro:     { mensal: process.env.STRIPE_PRICE_PRO,     anual: process.env.STRIPE_PRICE_PRO_ANUAL },
+  empresa: { mensal: process.env.STRIPE_PRICE_EMPRESA, anual: process.env.STRIPE_PRICE_EMPRESA_ANUAL },
+};
+function planFromPrice(priceId) {
+  if (!priceId) return null;
+  for (const [plan, ids] of Object.entries(PRICE_IDS)) {
+    if (priceId === ids.mensal || priceId === ids.anual) return plan;
+  }
+  return null;
+}
+
 // ── Stripe webhook (precisa do body raw) ──────────────────────────────────
 app.post('/webhook/stripe', express.raw({ type: 'application/json' }), async (req, res) => {
   const sig = req.headers['stripe-signature'];
@@ -214,8 +227,7 @@ app.post('/webhook/stripe', express.raw({ type: 'application/json' }), async (re
   if (event.type === 'customer.subscription.updated') {
     const sub     = event.data.object;
     const priceId = sub.items?.data?.[0]?.price?.id;
-    const plan    = priceId === process.env.STRIPE_PRICE_EMPRESA ? 'empresa'
-                  : priceId === process.env.STRIPE_PRICE_PRO     ? 'pro' : null;
+    const plan    = planFromPrice(priceId);
     if (plan && ['active', 'trialing'].includes(sub.status)) {
       await pool.query('UPDATE users SET plan = $1 WHERE stripe_customer = $2', [plan, sub.customer])
         .catch(err => console.error('Webhook update error:', err.message));
@@ -424,12 +436,13 @@ app.post('/auth/reset', authLimiter, async (req, res) => {
 // ── POST /checkout ────────────────────────────────────────────────────────
 app.post('/checkout', authRequired, async (req, res) => {
   const { plan } = req.body;
+  const billing = req.body?.billing === 'anual' ? 'anual' : 'mensal';
   if (!['pro', 'empresa'].includes(plan))
     return res.status(400).json({ error: 'Plano inválido.' });
 
-  const priceId = plan === 'pro'
-    ? process.env.STRIPE_PRICE_PRO
-    : process.env.STRIPE_PRICE_EMPRESA;
+  const priceId = PRICE_IDS[plan][billing];
+  if (!priceId)
+    return res.status(503).json({ error: 'O plano anual ainda não está disponível. Tente o mensal.' });
 
   try {
     const result = await pool.query('SELECT * FROM users WHERE id = $1', [req.user.id]);
@@ -461,7 +474,7 @@ app.post('/checkout', authRequired, async (req, res) => {
       allow_promotion_codes: true,   // campo "cupom" na tela do Stripe (ex: NATAL20)
       success_url: `https://edutech12323.github.io/siteia?sucesso=1&session_id={CHECKOUT_SESSION_ID}`,
       cancel_url:  `https://edutech12323.github.io/siteia?cancelado=1`,
-      metadata: { userId: user.id, plan },
+      metadata: { userId: user.id, plan, billing },
     });
 
     res.json({ url: session.url });

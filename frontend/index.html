@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SiteGen — Crie seu site com IA</title>
-  <link rel="stylesheet" href="css/style.css?v=14" />
+  <link rel="stylesheet" href="css/style.css?v=15" />
 </head>
 <body>
 
@@ -267,6 +267,10 @@
   <section class="section" id="precos">
     <div class="container">
       <h2 class="section-title">Planos simples</h2>
+      <div class="billing-toggle" role="group" aria-label="Forma de pagamento">
+        <button class="billing-opt active" data-billing="mensal" onclick="setBilling('mensal')">Mensal</button>
+        <button class="billing-opt" data-billing="anual" onclick="setBilling('anual')">Anual <span>2 meses grátis</span></button>
+      </div>
       <div class="pricing-grid">
         <div class="pricing-card">
           <h3>Grátis</h3>
@@ -285,7 +289,8 @@
         <div class="pricing-card pricing-featured">
           <div class="pricing-badge">Mais popular</div>
           <h3>Pro</h3>
-          <div class="price">R$ 49<span>/mês</span></div>
+          <div class="price" data-mensal="R$ 49<span>/mês</span>" data-anual="R$ 490<span>/ano</span>">R$ 49<span>/mês</span></div>
+          <p class="price-desc billing-note" data-mensal="" data-anual="Sai R$ 40,83 por mês"></p>
           <p class="price-desc">Para profissionais</p>
           <ul>
             <li>✓ Gerações ilimitadas</li>
@@ -300,8 +305,9 @@
         <div class="pricing-card">
           <div class="pricing-badge xmas-only" style="display:none">🎄 20% off no Natal</div>
           <h3>Empresa</h3>
-          <div class="price">R$ 199<span>/mês</span></div>
-          <p class="price-desc xmas-only" style="display:none">Com <code>NATAL20</code>: R$ 159,20 por mês</p>
+          <div class="price" data-mensal="R$ 199<span>/mês</span>" data-anual="R$ 1.990<span>/ano</span>">R$ 199<span>/mês</span></div>
+          <p class="price-desc billing-note" data-mensal="" data-anual="Sai R$ 165,83 por mês"></p>
+          <p class="price-desc xmas-only" style="display:none" data-mensal="Com <code>NATAL20</code>: R$ 159,20 por mês" data-anual="Com <code>NATAL20</code>: R$ 1.592,00 no 1º ano">Com <code>NATAL20</code>: R$ 159,20 por mês</p>
           <p class="price-desc">Para agências</p>
           <ul>
             <li>✓ Tudo do Pro</li>
@@ -394,7 +400,7 @@
   <!-- TOAST -->
   <div class="toast" id="toast"></div>
 
-  <script src="js/app.js?v=14"></script>
+  <script src="js/app.js?v=15"></script>
   <!--Start of Tawk.to Script-->
   <script type="text/javascript">
   var Tawk_API=Tawk_API||{}, Tawk_LoadStart=new Date();

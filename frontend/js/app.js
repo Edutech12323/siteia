@@ -140,13 +140,27 @@ async function handleReset() {
 }
 
 // ── Checkout Stripe ────────────────────────────
-async function handleCheckout(plan) {
+// ── Mensal ou anual ────────────────────────────
+let currentBilling = 'mensal';
+
+function setBilling(billing) {
+  currentBilling = billing === 'anual' ? 'anual' : 'mensal';
+  document.querySelectorAll('.billing-opt').forEach(b => {
+    b.classList.toggle('active', b.dataset.billing === currentBilling);
+  });
+  // Textos vêm só dos atributos do próprio HTML (não de usuário)
+  document.querySelectorAll('[data-mensal]').forEach(el => {
+    el.innerHTML = el.dataset[currentBilling] || '';
+  });
+}
+
+async function handleCheckout(plan, billing = currentBilling) {
   if (!getToken()) { openModal('login'); showToast('Entre na sua conta primeiro.'); return; }
   try {
     const res  = await fetch(`${API_BASE}/checkout`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${getToken()}` },
-      body: JSON.stringify({ plan }),
+      body: JSON.stringify({ plan, billing }),
     });
     const data = await res.json();
     if (!res.ok) { showToast(data.error || 'Erro ao abrir checkout.'); return; }
