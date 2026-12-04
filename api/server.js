@@ -435,6 +435,13 @@ app.post('/checkout', authRequired, async (req, res) => {
 
     // Cria ou reutiliza customer no Stripe
     let customerId = user.stripe_customer;
+    // Cliente salvo pode ser do modo teste (não existe no modo real): cria outro
+    if (customerId) {
+      try {
+        const existing = await stripe.customers.retrieve(customerId);
+        if (existing.deleted) customerId = null;
+      } catch { customerId = null; }
+    }
     if (!customerId) {
       const customer = await stripe.customers.create({ email: user.email, name: user.name });
       customerId = customer.id;
