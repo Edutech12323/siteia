@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SiteGen — Crie seu site com IA</title>
-  <link rel="stylesheet" href="frontend/css/style.css?v=6" />
+  <link rel="stylesheet" href="frontend/css/style.css?v=7" />
 </head>
 <body>
 
@@ -91,6 +91,17 @@
         <span class="sites-count" id="sitesCount"></span>
       </div>
       <div class="sites-grid" id="sitesGrid"></div>
+    </div>
+  </section>
+
+  <!-- EQUIPE -->
+  <section class="section" id="equipe" style="display:none">
+    <div class="container">
+      <div class="result-header">
+        <h2>Equipe</h2>
+        <span class="sites-count" id="teamCount"></span>
+      </div>
+      <div id="teamBody"></div>
     </div>
   </section>
 
@@ -238,7 +249,7 @@
             <li>✓ Sites salvos ilimitados</li>
             <li>✓ Sem o selo "Feito com SiteGen"</li>
             <li>✓ Suporte prioritário</li>
-            <li>◷ Contas da equipe (em breve)</li>
+            <li>✓ Equipe: admin + 4 pessoas</li>
           </ul>
           <button class="btn-outline btn-full" onclick="handleCheckout('empresa')">Assinar Empresa</button>
         </div>
@@ -323,7 +334,7 @@
   <!-- TOAST -->
   <div class="toast" id="toast"></div>
 
-  <script src="frontend/js/app.js?v=6"></script>
+  <script src="frontend/js/app.js?v=7"></script>
   <!--Start of Tawk.to Script-->
   <script type="text/javascript">
   var Tawk_API=Tawk_API||{}, Tawk_LoadStart=new Date();

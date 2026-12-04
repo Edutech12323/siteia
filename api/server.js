@@ -53,6 +53,16 @@ async function initDB() {
   // Tabela antiga não tinha essas colunas
   await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS stripe_customer TEXT`);
   await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS generations INT NOT NULL DEFAULT 0`);
+  // Equipe: membro aponta para o admin
+  await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS team_owner TEXT REFERENCES users(id) ON DELETE SET NULL`);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS team_invites (
+      token_hash TEXT PRIMARY KEY,
+      owner_id   TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      email      TEXT NOT NULL,
+      expires_at TIMESTAMPTZ NOT NULL
+    )
+  `);
   // Pedidos de troca de senha (guarda só o hash do token)
   await pool.query(`
     CREATE TABLE IF NOT EXISTS password_resets (
@@ -139,6 +149,25 @@ async function callGemini(systemPrompt, userText) {
 async function getUser(id) {
   const r = await pool.query('SELECT * FROM users WHERE id = $1', [id]);
   return r.rows[0] || null;
+}
+
+// ── Equipe ────────────────────────────────────────────────────────────────
+const TEAM_MAX_MEMBERS = 4; // fora o admin
+
+// Descobre o plano "de verdade" e de quem são os sites.
+// Membro de equipe usa o plano do admin (só vale se o admin for Empresa).
+async function getContext(userId) {
+  const user = await getUser(userId);
+  if (!user) return null;
+  if (user.team_owner) {
+    const owner = await getUser(user.team_owner);
+    if (owner && owner.plan === 'empresa') {
+      return { user, owner, ownerId: owner.id, plan: 'empresa', role: 'member' };
+    }
+    // Admin saiu do Empresa: membro volta a ser Free, sem acesso aos sites
+    return { user, owner, ownerId: user.id, plan: 'free', role: 'member' };
+  }
+  return { user, owner: user, ownerId: user.id, plan: user.plan, role: user.plan === 'empresa' ? 'owner' : null };
 }
 
 // ── Segurança: Headers ────────────────────────────────────────────────────
@@ -298,8 +327,9 @@ app.post('/auth/login', authLimiter, async (req, res) => {
     const match  = await bcrypt.compare(password, user ? user.hash : '$2b$12$invalidhashforcomparison000000000');
     if (!user || !match) return res.status(401).json({ error: 'Credenciais inválidas.' });
 
-    const token = jwt.sign({ id: user.id, email: user.email, plan: user.plan }, process.env.JWT_SECRET, { expiresIn: '7d' });
-    res.json({ token, user: { name: user.name, email: user.email, plan: user.plan } });
+    const ctx   = await getContext(user.id);
+    const token = jwt.sign({ id: user.id, email: user.email, plan: ctx.plan }, process.env.JWT_SECRET, { expiresIn: '7d' });
+    res.json({ token, user: { name: user.name, email: user.email, plan: ctx.plan, role: ctx.role } });
   } catch (err) {
     console.error('Login error:', err.message);
     res.status(500).json({ error: 'Erro ao fazer login.' });
@@ -400,6 +430,8 @@ app.post('/checkout', authRequired, async (req, res) => {
     const result = await pool.query('SELECT * FROM users WHERE id = $1', [req.user.id]);
     const user   = result.rows[0];
     if (!user) return res.status(404).json({ error: 'Usuário não encontrado.' });
+    if (user.team_owner)
+      return res.status(400).json({ error: 'Você faz parte de uma equipe. Saia da equipe antes de assinar.' });
 
     // Cria ou reutiliza customer no Stripe
     let customerId = user.stripe_customer;
@@ -474,16 +506,18 @@ app.post('/generate', generateLimiter, authOptional, upload.single('logo'), asyn
   if (!cleanPrompt) return res.status(400).json({ error: 'Prompt contém conteúdo não permitido.' });
 
   let userPlan = 'free';
-  let userRow  = null;
+  let ownerId  = null;   // de quem são os sites (o admin, se for equipe)
 
   if (req.user) {
     try {
-      const result = await pool.query('SELECT * FROM users WHERE id = $1', [req.user.id]);
-      userRow  = result.rows[0];
-      userPlan = userRow?.plan || 'free';
-      const limit = PLAN_LIMITS[userPlan] ?? 1;
-      if (userRow && userRow.generations >= limit)
-        return res.status(429).json({ error: 'Limite de gerações atingido. Faça upgrade do plano.' });
+      const ctx = await getContext(req.user.id);
+      if (ctx) {
+        userPlan = ctx.plan || 'free';
+        ownerId  = ctx.ownerId;
+        const limit = PLAN_LIMITS[userPlan] ?? 1;
+        if (ctx.user.generations >= limit)
+          return res.status(429).json({ error: 'Limite de gerações atingido. Faça upgrade do plano.' });
+      }
     } catch (err) { console.error('DB check error:', err.message); }
   }
 
@@ -528,14 +562,14 @@ REGRAS:
     let siteId = null;
     let saveLimit = false;
     const maxSites = PLAN_FEATURES[userPlan]?.maxSites ?? 0;
-    if (req.user && maxSites > 0) {
+    if (req.user && ownerId && maxSites > 0) {
       try {
-        const count = await pool.query('SELECT COUNT(*)::int AS n FROM sites WHERE user_id = $1', [req.user.id]);
+        const count = await pool.query('SELECT COUNT(*)::int AS n FROM sites WHERE user_id = $1', [ownerId]);
         if (count.rows[0].n < maxSites) {
           const title = cleanPrompt.slice(0, 60);
           const ins = await pool.query(
             'INSERT INTO sites (user_id, title, html) VALUES ($1, $2, $3) RETURNING id',
-            [req.user.id, title, html]
+            [ownerId, title, html]
           );
           siteId = ins.rows[0].id;
         } else {
@@ -561,15 +595,16 @@ REGRAS:
 // MEUS SITES (só Pro e Empresa)
 // ═══════════════════════════════════════════════════════════════════════════
 
-// Confere se o usuário tem plano pago; devolve o usuário ou responde erro
+// Confere se tem plano pago. Devolve { id, plan }:
+// id = dono dos sites (o admin, quando é membro de equipe)
 async function requirePaid(req, res) {
-  const user = await getUser(req.user.id);
-  if (!user) { res.status(404).json({ error: 'Usuário não encontrado.' }); return null; }
-  if (!(PLAN_FEATURES[user.plan]?.maxSites > 0)) {
+  const ctx = await getContext(req.user.id);
+  if (!ctx) { res.status(404).json({ error: 'Usuário não encontrado.' }); return null; }
+  if (!(PLAN_FEATURES[ctx.plan]?.maxSites > 0)) {
     res.status(403).json({ error: 'Faça upgrade para salvar e editar sites.' });
     return null;
   }
-  return user;
+  return { id: ctx.ownerId, plan: ctx.plan };
 }
 function parseSiteId(raw) {
   const id = Number(raw);
@@ -635,7 +670,8 @@ app.delete('/sites/:id', authRequired, async (req, res) => {
   const id = parseSiteId(req.params.id);
   if (!id) return res.status(400).json({ error: 'Site inválido.' });
   try {
-    const r = await pool.query('DELETE FROM sites WHERE id = $1 AND user_id = $2 RETURNING id', [id, req.user.id]);
+    const user = await requirePaid(req, res); if (!user) return;
+    const r = await pool.query('DELETE FROM sites WHERE id = $1 AND user_id = $2 RETURNING id', [id, user.id]);
     if (!r.rows[0]) return res.status(404).json({ error: 'Site não encontrado.' });
     res.json({ ok: true });
   } catch (err) {
@@ -686,12 +722,153 @@ REGRAS:
 // ── GET /me ───────────────────────────────────────────────────────────────
 app.get('/me', authRequired, async (req, res) => {
   try {
-    const result = await pool.query('SELECT name, email, plan, generations FROM users WHERE id = $1', [req.user.id]);
-    if (!result.rows[0]) return res.status(404).json({ error: 'Usuário não encontrado.' });
-    res.json(result.rows[0]);
+    const ctx = await getContext(req.user.id);
+    if (!ctx) return res.status(404).json({ error: 'Usuário não encontrado.' });
+    res.json({
+      name: ctx.user.name,
+      email: ctx.user.email,
+      plan: ctx.plan,
+      generations: ctx.user.generations,
+      role: ctx.role,
+      teamOwnerName: ctx.role === 'member' && ctx.owner ? ctx.owner.name : null,
+    });
   } catch (err) {
     res.status(500).json({ error: 'Erro ao buscar usuário.' });
   }
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// EQUIPE (plano Empresa)
+// ═══════════════════════════════════════════════════════════════════════════
+
+// ── GET /team — admin vê membros e convites; membro vê de quem é a equipe ─
+app.get('/team', authRequired, async (req, res) => {
+  try {
+    const ctx = await getContext(req.user.id);
+    if (!ctx) return res.status(404).json({ error: 'Usuário não encontrado.' });
+    if (ctx.role === 'member')
+      return res.json({ role: 'member', ownerName: ctx.owner?.name || '', active: ctx.plan === 'empresa' });
+    if (ctx.role !== 'owner')
+      return res.status(403).json({ error: 'Equipe é só no plano Empresa.' });
+
+    const members = await pool.query('SELECT id, name, email FROM users WHERE team_owner = $1 ORDER BY name', [ctx.user.id]);
+    const invites = await pool.query(
+      'SELECT email, expires_at FROM team_invites WHERE owner_id = $1 AND expires_at > NOW() ORDER BY email',
+      [ctx.user.id]
+    );
+    res.json({ role: 'owner', max: TEAM_MAX_MEMBERS, members: members.rows, invites: invites.rows });
+  } catch (err) {
+    console.error('Team error:', err.message);
+    res.status(500).json({ error: 'Erro ao carregar equipe.' });
+  }
+});
+
+// ── POST /team/invite — admin convida por e-mail ──────────────────────────
+app.post('/team/invite', authLimiter, authRequired, async (req, res) => {
+  const { email } = req.body || {};
+  if (!email || typeof email !== 'string' || !validator.isEmail(email))
+    return res.status(400).json({ error: 'E-mail inválido.' });
+  const target = validator.normalizeEmail(email);
+
+  try {
+    const ctx = await getContext(req.user.id);
+    if (!ctx || ctx.role !== 'owner') return res.status(403).json({ error: 'Só o admin do plano Empresa pode convidar.' });
+    if (target === ctx.user.email) return res.status(400).json({ error: 'Você já é o admin.' });
+
+    const members = (await pool.query('SELECT COUNT(*)::int AS n FROM users WHERE team_owner = $1', [ctx.user.id])).rows[0].n;
+    await pool.query('DELETE FROM team_invites WHERE owner_id = $1 AND (email = $2 OR expires_at <= NOW())', [ctx.user.id, target]);
+    const pending = (await pool.query('SELECT COUNT(*)::int AS n FROM team_invites WHERE owner_id = $1', [ctx.user.id])).rows[0].n;
+    if (members + pending >= TEAM_MAX_MEMBERS)
+      return res.status(400).json({ error: `Sua equipe já tem o máximo de ${TEAM_MAX_MEMBERS} pessoas.` });
+
+    const already = (await pool.query('SELECT team_owner FROM users WHERE email = $1', [target])).rows[0];
+    if (already?.team_owner === ctx.user.id) return res.status(400).json({ error: 'Essa pessoa já está na equipe.' });
+
+    const token = crypto.randomBytes(32).toString('hex');
+    await pool.query(
+      `INSERT INTO team_invites (token_hash, owner_id, email, expires_at) VALUES ($1, $2, $3, NOW() + INTERVAL '7 days')`,
+      [hashToken(token), ctx.user.id, target]
+    );
+
+    const link = `https://edutech12323.github.io/siteia?convite=${token}`;
+    const sent = await sendEmail(target, `${ctx.user.name} convidou você para a equipe no SiteGen`, `
+      <div style="font-family:system-ui,sans-serif;max-width:480px;margin:auto;padding:24px">
+        <h2 style="margin:0 0 12px">Convite para equipe</h2>
+        <p>${ctx.user.name} convidou você para editar os sites da equipe no SiteGen.</p>
+        <p style="margin:24px 0"><a href="${link}" style="background:#000;color:#fff;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:700">Aceitar convite</a></p>
+        <p style="color:#666;font-size:13px">Entre ou crie a conta com este e-mail: ${target}. O convite vale por 7 dias.</p>
+      </div>`);
+    if (!sent) return res.status(500).json({ error: 'Não foi possível enviar o e-mail do convite.' });
+    res.json({ message: 'Convite enviado! ✓' });
+  } catch (err) {
+    console.error('Invite error:', err.message);
+    res.status(500).json({ error: 'Erro ao convidar.' });
+  }
+});
+
+// ── DELETE /team/invites — admin cancela um convite ───────────────────────
+app.delete('/team/invites', authRequired, async (req, res) => {
+  const { email } = req.body || {};
+  if (!email || typeof email !== 'string') return res.status(400).json({ error: 'E-mail inválido.' });
+  await pool.query('DELETE FROM team_invites WHERE owner_id = $1 AND email = $2', [req.user.id, email])
+    .catch(err => console.error('Cancel invite error:', err.message));
+  res.json({ ok: true });
+});
+
+// ── POST /team/accept — pessoa convidada entra na equipe ──────────────────
+app.post('/team/accept', authRequired, async (req, res) => {
+  const { token } = req.body || {};
+  if (!token || typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token))
+    return res.status(400).json({ error: 'Convite inválido.' });
+  try {
+    const invite = (await pool.query(
+      'SELECT owner_id, email FROM team_invites WHERE token_hash = $1 AND expires_at > NOW()',
+      [hashToken(token)]
+    )).rows[0];
+    if (!invite) return res.status(400).json({ error: 'Convite expirado ou já usado.' });
+
+    const user = await getUser(req.user.id);
+    if (!user) return res.status(404).json({ error: 'Usuário não encontrado.' });
+    // O convite só vale para o e-mail convidado
+    if (user.email !== invite.email)
+      return res.status(403).json({ error: `Este convite é para ${invite.email}. Entre com esse e-mail.` });
+
+    const owner = await getUser(invite.owner_id);
+    if (!owner || owner.plan !== 'empresa') return res.status(400).json({ error: 'Essa equipe não está mais ativa.' });
+
+    const ownTeam = (await pool.query('SELECT COUNT(*)::int AS n FROM users WHERE team_owner = $1', [user.id])).rows[0].n;
+    if (ownTeam > 0 || user.plan !== 'free')
+      return res.status(400).json({ error: 'Sua conta tem plano pago ou equipe própria. Cancele antes de entrar em outra equipe.' });
+
+    await pool.query('UPDATE users SET team_owner = $1 WHERE id = $2', [owner.id, user.id]);
+    await pool.query('DELETE FROM team_invites WHERE token_hash = $1', [hashToken(token)]);
+    res.json({ message: `Você entrou na equipe de ${owner.name}! ✓`, plan: 'empresa' });
+  } catch (err) {
+    console.error('Accept error:', err.message);
+    res.status(500).json({ error: 'Erro ao aceitar convite.' });
+  }
+});
+
+// ── DELETE /team/members/:id — admin tira alguém ──────────────────────────
+app.delete('/team/members/:id', authRequired, async (req, res) => {
+  try {
+    const r = await pool.query(
+      'UPDATE users SET team_owner = NULL WHERE id = $1 AND team_owner = $2 RETURNING id',
+      [String(req.params.id), req.user.id]
+    );
+    if (!r.rows[0]) return res.status(404).json({ error: 'Membro não encontrado.' });
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('Remove member error:', err.message);
+    res.status(500).json({ error: 'Erro ao remover membro.' });
+  }
+});
+
+// ── POST /team/leave — membro sai da equipe ───────────────────────────────
+app.post('/team/leave', authRequired, async (req, res) => {
+  await pool.query('UPDATE users SET team_owner = NULL WHERE id = $1', [req.user.id])
+    .catch(err => console.error('Leave error:', err.message));
+  res.json({ ok: true });
 });
 
 // ── GET /plans ────────────────────────────────────────────────────────────

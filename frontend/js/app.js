@@ -10,6 +10,19 @@ function setToken(t) { localStorage.setItem('sg_token', t); }
 function clearToken() { localStorage.removeItem('sg_token'); }
 function getUserPlan() { return localStorage.getItem('sg_plan') || 'free'; }
 function setUserPlan(p) { localStorage.setItem('sg_plan', p); }
+function getUserRole() { return localStorage.getItem('sg_role') || ''; }
+function setUserRole(r) { r ? localStorage.setItem('sg_role', r) : localStorage.removeItem('sg_role'); }
+
+// Busca plano e papel (admin/membro) atualizados no servidor
+async function refreshMe() {
+  if (!getToken()) return;
+  try {
+    const res = await fetch(`${API_BASE}/me`, { headers: { 'Authorization': `Bearer ${getToken()}` } });
+    if (res.status === 401) { clearToken(); updateAuthUI(); return; }
+    const d = await res.json();
+    if (d.plan) { setUserPlan(d.plan); setUserRole(d.role); updateAuthUI(); loadMySites(); }
+  } catch {}
+}
 
 // ── Toast ──────────────────────────────────────
 function showToast(msg, duration = 3500) {
@@ -60,10 +73,12 @@ async function handleLogin() {
     if (!res.ok) { showModalMsg(data.error || 'Credenciais inválidas.'); return; }
     setToken(data.token);
     setUserPlan(data.user.plan);
+    setUserRole(data.user.role);
     closeModal();
     showToast('Login realizado! ✓');
     updateAuthUI();
     loadMySites();
+    acceptPendingInvite();
   } catch { showModalMsg('Erro ao conectar com o servidor.'); }
 }
 
@@ -80,8 +95,9 @@ async function handleRegister() {
     if (!res.ok) { showModalMsg(data.error || 'Erro ao criar conta.'); return; }
     setToken(data.token);
     setUserPlan('free');
+    setUserRole('');
     showModalMsg('Conta criada! ✓', 'success');
-    setTimeout(() => { closeModal(); updateAuthUI(); }, 1200);
+    setTimeout(() => { closeModal(); updateAuthUI(); acceptPendingInvite(); }, 1200);
   } catch { showModalMsg('Erro ao conectar com o servidor.'); }
 }
 
@@ -173,8 +189,18 @@ function updateAuthUI() {
       links.appendChild(sitesBtn);
     }
 
-    // Botão Assinatura (só planos pagos) — abre o portal do Stripe
-    if (plan !== 'free') {
+    // Botão Equipe (admin ou membro do plano Empresa)
+    const role = getUserRole();
+    if (role === 'owner' || role === 'member') {
+      const teamBtn = document.createElement('button');
+      teamBtn.className = 'btn-outline auth-btn';
+      teamBtn.textContent = 'Equipe';
+      teamBtn.onclick = () => loadTeam().then(() => document.getElementById('equipe').scrollIntoView({ behavior: 'smooth' }));
+      links.appendChild(teamBtn);
+    }
+
+    // Botão Assinatura (só quem paga; membro de equipe não paga)
+    if (plan !== 'free' && role !== 'member') {
       const subBtn = document.createElement('button');
       subBtn.className = 'btn-outline auth-btn';
       subBtn.textContent = 'Assinatura';
@@ -195,7 +221,7 @@ function updateAuthUI() {
     const logoutBtn = document.createElement('button');
     logoutBtn.className = 'btn-outline auth-btn';
     logoutBtn.textContent = 'Sair';
-    logoutBtn.onclick = () => { clearToken(); localStorage.removeItem('sg_plan'); location.reload(); };
+    logoutBtn.onclick = () => { clearToken(); localStorage.removeItem('sg_plan'); localStorage.removeItem('sg_role'); location.reload(); };
     links.appendChild(logoutBtn);
 
     // Mostra campo de logo se plano permite
@@ -544,6 +570,145 @@ function downloadEditor() {
   a.click();
 }
 
+// ═════════════════════════════════════════════
+//   EQUIPE
+// ═════════════════════════════════════════════
+function el(tag, className, text) {
+  const e = document.createElement(tag);
+  if (className) e.className = className;
+  if (text !== undefined) e.textContent = text;   // sempre texto, nunca HTML
+  return e;
+}
+
+async function loadTeam() {
+  const section = document.getElementById('equipe');
+  const body    = document.getElementById('teamBody');
+  const count   = document.getElementById('teamCount');
+  try {
+    const res  = await fetch(`${API_BASE}/team`, { headers: authHeaders() });
+    const data = await res.json();
+    if (!res.ok) { section.style.display = 'none'; showToast(data.error || 'Erro ao carregar equipe.'); return; }
+    section.style.display = '';
+    body.innerHTML = '';
+
+    // ── Visão do membro ──
+    if (data.role === 'member') {
+      count.textContent = '';
+      const box = el('div', 'editor-box');
+      box.appendChild(el('h4', '', data.active
+        ? `Você faz parte da equipe de ${data.ownerName}.`
+        : `A equipe de ${data.ownerName} não está mais ativa.`));
+      box.appendChild(el('p', 'editor-hint', 'Você vê e edita os mesmos sites da equipe em Meus sites.'));
+      const leave = el('button', 'btn-outline', 'Sair da equipe');
+      leave.style.marginTop = '12px';
+      leave.onclick = leaveTeam;
+      box.appendChild(leave);
+      body.appendChild(box);
+      return;
+    }
+
+    // ── Visão do admin ──
+    const used = data.members.length + data.invites.length;
+    count.textContent = `${used} de ${data.max} pessoas`;
+
+    const inviteBox = el('div', 'editor-box');
+    inviteBox.appendChild(el('h4', '', '✉ Convidar pessoa'));
+    const row = el('div', 'editor-ai');
+    const input = el('input');
+    input.type = 'email';
+    input.placeholder = 'email@dapessoa.com';
+    input.id = 'teamInviteEmail';
+    const btn = el('button', 'btn-primary', 'Convidar');
+    btn.onclick = () => inviteMember(input.value.trim(), btn);
+    row.append(input, btn);
+    inviteBox.appendChild(row);
+    inviteBox.appendChild(el('p', 'editor-hint', 'A pessoa recebe um e-mail e entra com esse mesmo e-mail. Todos editam os sites da empresa.'));
+    body.appendChild(inviteBox);
+
+    const grid = el('div', 'sites-grid');
+    grid.style.marginTop = '14px';
+
+    const adminCard = el('div', 'site-card');
+    adminCard.append(el('h4', '', 'Você'), el('p', '', 'Admin'));
+    grid.appendChild(adminCard);
+
+    data.members.forEach(m => {
+      const card = el('div', 'site-card');
+      card.append(el('h4', '', m.name), el('p', '', m.email));
+      const actions = el('div', 'site-card-actions');
+      const rm = el('button', 'btn-outline', 'Remover');
+      rm.onclick = () => removeMember(m.id, m.name);
+      actions.appendChild(rm);
+      card.appendChild(actions);
+      grid.appendChild(card);
+    });
+
+    data.invites.forEach(i => {
+      const card = el('div', 'site-card');
+      card.append(el('h4', '', i.email), el('p', '', 'Convite enviado · aguardando'));
+      const actions = el('div', 'site-card-actions');
+      const cancel = el('button', 'btn-outline', 'Cancelar convite');
+      cancel.onclick = () => cancelInvite(i.email);
+      actions.appendChild(cancel);
+      card.appendChild(actions);
+      grid.appendChild(card);
+    });
+
+    body.appendChild(grid);
+  } catch { section.style.display = 'none'; }
+}
+
+async function inviteMember(email, btn) {
+  if (!email) { showToast('Digite o e-mail da pessoa.'); return; }
+  btn.disabled = true;
+  try {
+    const res  = await fetch(`${API_BASE}/team/invite`, { method: 'POST', headers: authHeaders(true), body: JSON.stringify({ email }) });
+    const data = await res.json();
+    if (!res.ok) { showToast(data.error || 'Erro ao convidar.'); return; }
+    showToast(data.message);
+    loadTeam();
+  } catch { showToast('Erro ao conectar com o servidor.'); }
+  finally { btn.disabled = false; }
+}
+
+async function cancelInvite(email) {
+  await fetch(`${API_BASE}/team/invites`, { method: 'DELETE', headers: authHeaders(true), body: JSON.stringify({ email }) }).catch(() => {});
+  loadTeam();
+}
+
+async function removeMember(id, name) {
+  if (!confirm(`Tirar ${name} da equipe? A pessoa perde o acesso aos sites.`)) return;
+  try {
+    const res  = await fetch(`${API_BASE}/team/members/${encodeURIComponent(id)}`, { method: 'DELETE', headers: authHeaders() });
+    const data = await res.json();
+    if (!res.ok) { showToast(data.error || 'Erro ao remover.'); return; }
+    showToast('Pessoa removida da equipe.');
+    loadTeam();
+  } catch { showToast('Erro ao conectar com o servidor.'); }
+}
+
+async function leaveTeam() {
+  if (!confirm('Sair da equipe? Você perde o acesso aos sites da equipe.')) return;
+  await fetch(`${API_BASE}/team/leave`, { method: 'POST', headers: authHeaders() }).catch(() => {});
+  document.getElementById('equipe').style.display = 'none';
+  showToast('Você saiu da equipe.');
+  refreshMe();
+}
+
+// Convite pelo link do e-mail: aceita na hora ou depois do login
+async function acceptPendingInvite() {
+  const token = sessionStorage.getItem('sg_invite');
+  if (!token || !getToken()) return;
+  sessionStorage.removeItem('sg_invite');
+  try {
+    const res  = await fetch(`${API_BASE}/team/accept`, { method: 'POST', headers: authHeaders(true), body: JSON.stringify({ token }) });
+    const data = await res.json();
+    if (!res.ok) { showToast(data.error || 'Erro ao aceitar convite.', 6000); return; }
+    showToast(data.message, 5000);
+    refreshMe();
+  } catch { showToast('Erro ao conectar com o servidor.'); }
+}
+
 // ── Verifica sucesso/cancelamento do Stripe ────
 const params = new URLSearchParams(window.location.search);
 if (params.get('sucesso')) {
@@ -562,6 +727,18 @@ if (params.get('sucesso')) {
   }
   window.history.replaceState({}, '', window.location.pathname);
 }
+// Veio do convite da equipe
+if (params.get('convite')) {
+  sessionStorage.setItem('sg_invite', params.get('convite'));
+  window.history.replaceState({}, '', window.location.pathname);
+  if (getToken()) {
+    acceptPendingInvite();
+  } else {
+    openModal('register');
+    showToast('Crie a conta (ou entre) com o e-mail que recebeu o convite.', 6000);
+  }
+}
+
 // Veio do link do e-mail: abre a tela de senha nova e tira o token da URL
 if (params.get('reset')) {
   resetToken = params.get('reset');
@@ -585,4 +762,5 @@ if (params.get('cancelado')) {
 // ── Init ───────────────────────────────────────
 updateAuthUI();
 loadMySites();
+refreshMe();
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
