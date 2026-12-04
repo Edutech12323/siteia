@@ -20,7 +20,11 @@ async function refreshMe() {
     const res = await fetch(`${API_BASE}/me`, { headers: { 'Authorization': `Bearer ${getToken()}` } });
     if (res.status === 401) { clearToken(); updateAuthUI(); return; }
     const d = await res.json();
-    if (d.plan) { setUserPlan(d.plan); setUserRole(d.role); updateAuthUI(); loadMySites(); }
+    if (d.plan) {
+      setUserPlan(d.plan); setUserRole(d.role);
+      d.isAdmin ? localStorage.setItem('sg_admin', '1') : localStorage.removeItem('sg_admin');
+      updateAuthUI(); loadMySites();
+    }
   } catch {}
 }
 
@@ -74,6 +78,7 @@ async function handleLogin() {
     setToken(data.token);
     setUserPlan(data.user.plan);
     setUserRole(data.user.role);
+    refreshMe();
     closeModal();
     showToast('Login realizado! ✓');
     updateAuthUI();
@@ -189,6 +194,15 @@ function updateAuthUI() {
       links.appendChild(sitesBtn);
     }
 
+    // Botão do painel admin (só aparece para o dono do SiteGen)
+    if (localStorage.getItem('sg_admin') === '1') {
+      const adminBtn = document.createElement('button');
+      adminBtn.className = 'btn-outline auth-btn';
+      adminBtn.textContent = '⚙ Admin';
+      adminBtn.onclick = () => { window.location.href = 'admin.html'; };
+      links.appendChild(adminBtn);
+    }
+
     // Botão Equipe (admin ou membro do plano Empresa)
     const role = getUserRole();
     if (role === 'owner' || role === 'member') {
@@ -221,7 +235,7 @@ function updateAuthUI() {
     const logoutBtn = document.createElement('button');
     logoutBtn.className = 'btn-outline auth-btn';
     logoutBtn.textContent = 'Sair';
-    logoutBtn.onclick = () => { clearToken(); localStorage.removeItem('sg_plan'); localStorage.removeItem('sg_role'); location.reload(); };
+    logoutBtn.onclick = () => { clearToken(); localStorage.removeItem('sg_plan'); localStorage.removeItem('sg_role'); localStorage.removeItem('sg_admin'); location.reload(); };
     links.appendChild(logoutBtn);
 
     // Mostra campo de logo se plano permite

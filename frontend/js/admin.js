@@ -1,0 +1,227 @@
+/* =============================================
+   SITEGEN — Painel admin
+   ============================================= */
+
+const API_BASE = 'https://siteia-production-6a07e278.up.railway.app';
+const PLAN_NAMES = { free: 'Free', pro: 'Pro', empresa: 'Empresa' };
+
+const token = localStorage.getItem('sg_token');
+let adminSiteId = null;
+let currentUser = null;
+
+function showToast(msg, duration = 3500) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), duration);
+}
+
+function el(tag, className, text) {
+  const e = document.createElement(tag);
+  if (className) e.className = className;
+  if (text !== undefined && text !== null) e.textContent = String(text); // sempre texto, nunca HTML
+  return e;
+}
+
+async function api(path, options = {}) {
+  const headers = { 'Authorization': `Bearer ${token}` };
+  if (options.body) headers['Content-Type'] = 'application/json';
+  const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Erro no servidor.');
+  return data;
+}
+
+function deny() {
+  document.getElementById('adminDenied').style.display = '';
+  document.getElementById('adminApp').style.display = 'none';
+}
+
+// ── Números ──
+async function loadStats() {
+  const s = await api('/admin/stats');
+  const box = document.getElementById('adminStats');
+  box.innerHTML = '';
+  const items = [
+    ['Free', s.users.free],
+    ['Pro', s.users.pro],
+    ['Empresa', s.users.empresa],
+    ['Sites', s.sites.total],
+    ['No ar', s.sites.live],
+    ['R$ / mês', (s.users.pro * 49 + s.users.empresa * 199).toLocaleString('pt-BR')],
+  ];
+  items.forEach(([label, value]) => {
+    const card = el('div', 'admin-stat');
+    card.append(el('strong', '', value), el('span', '', label));
+    box.appendChild(card);
+  });
+}
+
+// ── Usuários ──
+async function searchUsers() {
+  const q = document.getElementById('adminSearch').value.trim();
+  try {
+    const data = await api('/admin/users?q=' + encodeURIComponent(q));
+    const body = document.getElementById('adminUsers');
+    body.innerHTML = '';
+    if (!data.users.length) {
+      const tr = el('tr');
+      const td = el('td', '', 'Nenhum cliente encontrado.');
+      td.colSpan = 6;
+      tr.appendChild(td);
+      body.appendChild(tr);
+      return;
+    }
+    data.users.forEach(u => body.appendChild(userRow(u)));
+  } catch (e) { showToast(e.message); }
+}
+
+function userRow(u) {
+  const tr = el('tr');
+  const name = el('td', '', u.name);
+  if (u.team_owner) name.appendChild(el('div', 'editor-hint', 'membro de equipe'));
+
+  const planTd = el('td');
+  const select = el('select', 'admin-select');
+  Object.entries(PLAN_NAMES).forEach(([value, label]) => {
+    const opt = el('option', '', label);
+    opt.value = value;
+    if (u.plan === value) opt.selected = true;
+    select.appendChild(opt);
+  });
+  select.onchange = () => changePlan(u, select);
+  planTd.appendChild(select);
+
+  const actions = el('td');
+  const sitesBtn = el('button', 'btn-outline admin-btn', 'Ver sites');
+  sitesBtn.onclick = () => loadUserSites(u);
+  const resetBtn = el('button', 'btn-outline admin-btn', 'Zerar gerações');
+  resetBtn.onclick = () => resetGenerations(u, tr);
+  actions.append(sitesBtn, resetBtn);
+
+  tr.append(name, el('td', '', u.email), planTd, el('td', 'gen-cell', u.generations), el('td', '', u.sites), actions);
+  return tr;
+}
+
+async function changePlan(u, select) {
+  const plan = select.value;
+  if (!confirm(`Mudar o plano de ${u.email} para ${PLAN_NAMES[plan]}?\n\nIsso NÃO mexe na cobrança do Stripe.`)) {
+    select.value = u.plan;
+    return;
+  }
+  try {
+    const data = await api(`/admin/users/${encodeURIComponent(u.id)}`, { method: 'POST', body: JSON.stringify({ plan }) });
+    u.plan = data.user.plan;
+    showToast(`Plano de ${u.email} agora é ${PLAN_NAMES[u.plan]}. ✓`);
+    loadStats();
+  } catch (e) { select.value = u.plan; showToast(e.message); }
+}
+
+async function resetGenerations(u, tr) {
+  if (!confirm(`Zerar as gerações de ${u.email}? A pessoa volta a poder gerar.`)) return;
+  try {
+    const data = await api(`/admin/users/${encodeURIComponent(u.id)}`, { method: 'POST', body: JSON.stringify({ resetGenerations: true }) });
+    tr.querySelector('.gen-cell').textContent = data.user.generations;
+    showToast('Gerações zeradas. ✓');
+  } catch (e) { showToast(e.message); }
+}
+
+// ── Sites do cliente ──
+async function loadUserSites(u) {
+  currentUser = u;
+  try {
+    const data = await api(`/admin/users/${encodeURIComponent(u.id)}/sites`);
+    document.getElementById('adminSitesBox').style.display = '';
+    document.getElementById('adminSitesTitle').textContent = `Sites de ${u.name} (${u.email})`;
+    const grid = document.getElementById('adminSites');
+    grid.innerHTML = '';
+    if (!data.sites.length) {
+      grid.appendChild(el('p', 'editor-hint', 'Esse cliente não tem sites salvos.'));
+    }
+    data.sites.forEach(s => {
+      const card = el('div', 'site-card');
+      card.append(el('h4', '', s.title), el('p', '', 'Editado em ' + new Date(s.updated_at).toLocaleString('pt-BR')));
+      if (s.slug) {
+        const live = el('p', s.published ? 'site-live' : '');
+        live.append(s.published ? '🌐 No ar: ' : '⏸ Fora do ar: ');
+        const a = el('a', '', `${API_BASE}/s/${s.slug}`);
+        a.href = `${API_BASE}/s/${s.slug}`;
+        a.target = '_blank';
+        a.rel = 'noopener';
+        live.appendChild(a);
+        card.appendChild(live);
+      }
+      const actions = el('div', 'site-card-actions');
+      const open = el('button', 'btn-primary', 'Abrir');
+      open.onclick = () => openAdminSite(s.id);
+      actions.appendChild(open);
+      if (s.slug) {
+        const toggle = el('button', 'btn-outline', s.published ? 'Tirar do ar' : 'Pôr no ar');
+        toggle.onclick = () => togglePublished(s);
+        actions.appendChild(toggle);
+      }
+      card.appendChild(actions);
+      grid.appendChild(card);
+    });
+    document.getElementById('adminSitesBox').scrollIntoView({ behavior: 'smooth' });
+  } catch (e) { showToast(e.message); }
+}
+
+async function togglePublished(s) {
+  const next = !s.published;
+  if (!confirm(next ? 'Colocar este site no ar?' : 'Tirar este site do ar? O link para de funcionar.')) return;
+  try {
+    await api(`/admin/sites/${s.id}/published`, { method: 'POST', body: JSON.stringify({ published: next }) });
+    showToast(next ? 'Site no ar. ✓' : 'Site fora do ar. ✓');
+    loadUserSites(currentUser);
+    loadStats();
+  } catch (e) { showToast(e.message); }
+}
+
+// ── Editor do admin ──
+async function openAdminSite(id) {
+  try {
+    const s = await api(`/admin/sites/${id}`);
+    adminSiteId = id;
+    document.getElementById('adminEditorTitle').value = s.title;
+    const frame = document.getElementById('adminFrame');
+    frame.onload = () => { if (frame.contentDocument) frame.contentDocument.designMode = 'on'; };
+    frame.srcdoc = s.html;
+    document.getElementById('adminEditor').style.display = '';
+    document.getElementById('adminEditor').scrollIntoView({ behavior: 'smooth' });
+  } catch (e) { showToast(e.message); }
+}
+
+function closeAdminEditor() {
+  adminSiteId = null;
+  document.getElementById('adminEditor').style.display = 'none';
+}
+
+async function saveAdminSite() {
+  const doc = document.getElementById('adminFrame').contentDocument;
+  if (!doc || !adminSiteId) return;
+  const html = '<!DOCTYPE html>\n' + doc.documentElement.outerHTML;
+  const btn = document.getElementById('adminSaveBtn');
+  btn.disabled = true;
+  try {
+    await api(`/admin/sites/${adminSiteId}`, {
+      method: 'PUT',
+      body: JSON.stringify({ html, title: document.getElementById('adminEditorTitle').value }),
+    });
+    showToast('Site do cliente salvo. ✓');
+    if (currentUser) loadUserSites(currentUser);
+  } catch (e) { showToast(e.message); }
+  finally { btn.disabled = false; }
+}
+
+// ── Início ──
+document.getElementById('adminSearch').addEventListener('keydown', e => { if (e.key === 'Enter') searchUsers(); });
+
+(async () => {
+  if (!token) return deny();
+  try {
+    await loadStats();
+    document.getElementById('adminApp').style.display = '';
+    searchUsers();
+  } catch { deny(); }
+})();

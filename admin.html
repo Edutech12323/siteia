@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Admin — SiteGen</title>
+  <link rel="stylesheet" href="frontend/css/style.css?v=11" />
+</head>
+<body>
+  <nav class="nav">
+    <div class="nav-inner">
+      <a href="./"><img class="logo" src="frontend/img/logo.png" alt="SiteGen" style="height:28px;width:auto;" /></a>
+      <div class="nav-links">
+        <span class="admin-tag">Painel admin</span>
+        <a href="./">← Voltar ao site</a>
+      </div>
+    </div>
+  </nav>
+
+  <main class="container admin-main">
+    <div id="adminDenied" class="editor-box" style="display:none">
+      <h4>Acesso negado</h4>
+      <p class="editor-hint">Entre no site com a conta de admin e abra esta página de novo.</p>
+    </div>
+
+    <div id="adminApp" style="display:none">
+      <!-- NÚMEROS -->
+      <div class="admin-stats" id="adminStats"></div>
+
+      <!-- BUSCA -->
+      <div class="editor-box" style="margin-top:16px">
+        <h4>🔎 Buscar cliente</h4>
+        <div class="editor-ai">
+          <input id="adminSearch" placeholder="Nome ou e-mail" maxlength="100" />
+          <button class="btn-primary" onclick="searchUsers()">Buscar</button>
+        </div>
+      </div>
+
+      <!-- USUÁRIOS -->
+      <div class="admin-table-wrap">
+        <table class="legal-table admin-table">
+          <thead>
+            <tr><th>Nome</th><th>E-mail</th><th>Plano</th><th>Gerações</th><th>Sites</th><th>Ações</th></tr>
+          </thead>
+          <tbody id="adminUsers"></tbody>
+        </table>
+      </div>
+
+      <!-- SITES DO CLIENTE -->
+      <section id="adminSitesBox" style="display:none;margin-top:28px">
+        <h2 class="admin-h2" id="adminSitesTitle"></h2>
+        <div class="sites-grid" id="adminSites"></div>
+      </section>
+
+      <!-- EDITOR -->
+      <section id="adminEditor" style="display:none;margin-top:28px">
+        <div class="result-header">
+          <input class="editor-title" id="adminEditorTitle" maxlength="80" aria-label="Nome do site" />
+          <div class="result-actions">
+            <button class="btn-outline" onclick="closeAdminEditor()">Fechar</button>
+            <button class="btn-primary" id="adminSaveBtn" onclick="saveAdminSite()">Salvar</button>
+          </div>
+        </div>
+        <p class="editor-hint" style="margin-bottom:10px">Clique em qualquer texto do site e digite para trocar. Salvar atualiza o site do cliente (e o site no ar, se estiver publicado).</p>
+        <iframe id="adminFrame" class="preview-frame" title="Editor do site" sandbox="allow-same-origin"></iframe>
+      </section>
+    </div>
+  </main>
+
+  <div class="toast" id="toast"></div>
+  <script src="frontend/js/admin.js?v=11"></script>
+</body>
+</html>

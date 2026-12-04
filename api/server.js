@@ -236,7 +236,7 @@ app.post('/webhook/stripe', express.raw({ type: 'application/json' }), async (re
 // Rotas /sites recebem o HTML inteiro (com logo), então têm limite maior
 const jsonSmall = express.json({ limit: '10kb' });
 const jsonLarge = express.json({ limit: '4mb' });
-app.use((req, res, next) => (req.path.startsWith('/sites') ? jsonLarge : jsonSmall)(req, res, next));
+app.use((req, res, next) => (req.path.startsWith('/sites') || req.path.startsWith('/admin') ? jsonLarge : jsonSmall)(req, res, next));
 
 // ── Rate Limiting ─────────────────────────────────────────────────────────
 const globalLimiter = rateLimit({
@@ -813,9 +813,155 @@ app.get('/me', authRequired, async (req, res) => {
       generations: ctx.user.generations,
       role: ctx.role,
       teamOwnerName: ctx.role === 'member' && ctx.owner ? ctx.owner.name : null,
+      isAdmin: isAdminEmail(ctx.user.email),
     });
   } catch (err) {
     res.status(500).json({ error: 'Erro ao buscar usuário.' });
+  }
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// PAINEL ADMIN (só e-mails em ADMIN_EMAILS, no Railway)
+// ═══════════════════════════════════════════════════════════════════════════
+const ADMIN_EMAILS = (process.env.ADMIN_EMAILS || '')
+  .split(',').map(e => e.trim()).filter(e => validator.isEmail(e))
+  .map(e => validator.normalizeEmail(e));
+
+function isAdminEmail(email) { return !!email && ADMIN_EMAILS.includes(email); }
+
+// Quem não é admin recebe 404, como se a rota não existisse
+async function requireAdmin(req, res, next) {
+  try {
+    const u = await getUser(req.user.id);
+    if (!u || !isAdminEmail(u.email)) return res.status(404).json({ error: 'Rota não encontrada.' });
+    req.admin = u;
+    next();
+  } catch { res.status(500).json({ error: 'Erro interno.' }); }
+}
+const adminLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, max: 300,
+  message: { error: 'Muitas requisições no painel. Espere um pouco.' },
+  standardHeaders: true, legacyHeaders: false,
+});
+const admin = [adminLimiter, authRequired, requireAdmin];
+const logAdmin = (req, what) => console.log(`[ADMIN] ${req.admin.email}: ${what}`);
+const PLANS = ['free', 'pro', 'empresa'];
+
+// ── Números gerais ──
+app.get('/admin/stats', ...admin, async (req, res) => {
+  try {
+    const plans = (await pool.query('SELECT plan, COUNT(*)::int AS n FROM users GROUP BY plan')).rows;
+    const sites = (await pool.query('SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE published)::int AS live FROM sites')).rows[0];
+    const byPlan = { free: 0, pro: 0, empresa: 0 };
+    plans.forEach(p => { byPlan[p.plan] = p.n; });
+    res.json({ users: byPlan, sites });
+  } catch (err) {
+    console.error('Admin stats error:', err.message);
+    res.status(500).json({ error: 'Erro ao carregar números.' });
+  }
+});
+
+// ── Buscar usuários por nome ou e-mail ──
+app.get('/admin/users', ...admin, async (req, res) => {
+  const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 100) : '';
+  try {
+    const r = await pool.query(
+      `SELECT u.id, u.name, u.email, u.plan, u.generations, u.team_owner, u.created_at,
+              (SELECT COUNT(*)::int FROM sites s WHERE s.user_id = u.id) AS sites
+         FROM users u
+        WHERE $1 = '' OR u.email ILIKE '%' || $1 || '%' OR u.name ILIKE '%' || $1 || '%'
+        ORDER BY u.created_at DESC
+        LIMIT 50`,
+      [q]
+    );
+    res.json({ users: r.rows });
+  } catch (err) {
+    console.error('Admin users error:', err.message);
+    res.status(500).json({ error: 'Erro ao buscar usuários.' });
+  }
+});
+
+// ── Mudar plano / zerar gerações ──
+app.post('/admin/users/:id', ...admin, async (req, res) => {
+  const id = String(req.params.id);
+  const { plan, resetGenerations } = req.body || {};
+  if (plan !== undefined && !PLANS.includes(plan)) return res.status(400).json({ error: 'Plano inválido.' });
+  try {
+    if (plan) await pool.query('UPDATE users SET plan = $1 WHERE id = $2', [plan, id]);
+    if (resetGenerations) await pool.query('UPDATE users SET generations = 0 WHERE id = $1', [id]);
+    const u = (await pool.query('SELECT id, name, email, plan, generations FROM users WHERE id = $1', [id])).rows[0];
+    if (!u) return res.status(404).json({ error: 'Usuário não encontrado.' });
+    logAdmin(req, `user ${u.email} plan=${plan ?? '-'} reset=${!!resetGenerations}`);
+    res.json({ user: u });
+  } catch (err) {
+    console.error('Admin update user error:', err.message);
+    res.status(500).json({ error: 'Erro ao atualizar usuário.' });
+  }
+});
+
+// ── Sites de um usuário ──
+app.get('/admin/users/:id/sites', ...admin, async (req, res) => {
+  try {
+    const r = await pool.query(
+      'SELECT id, title, slug, published, updated_at FROM sites WHERE user_id = $1 ORDER BY updated_at DESC',
+      [String(req.params.id)]
+    );
+    res.json({ sites: r.rows });
+  } catch (err) {
+    console.error('Admin user sites error:', err.message);
+    res.status(500).json({ error: 'Erro ao listar sites.' });
+  }
+});
+
+// ── Abrir um site ──
+app.get('/admin/sites/:id', ...admin, async (req, res) => {
+  const id = parseSiteId(req.params.id);
+  if (!id) return res.status(400).json({ error: 'Site inválido.' });
+  try {
+    const r = await pool.query('SELECT id, title, html, slug, published, user_id FROM sites WHERE id = $1', [id]);
+    if (!r.rows[0]) return res.status(404).json({ error: 'Site não encontrado.' });
+    logAdmin(req, `abriu site ${id}`);
+    res.json(r.rows[0]);
+  } catch (err) {
+    console.error('Admin get site error:', err.message);
+    res.status(500).json({ error: 'Erro ao abrir site.' });
+  }
+});
+
+// ── Salvar edição feita pelo admin ──
+app.put('/admin/sites/:id', ...admin, async (req, res) => {
+  const id = parseSiteId(req.params.id);
+  if (!id) return res.status(400).json({ error: 'Site inválido.' });
+  const { html, title } = req.body || {};
+  if (typeof html !== 'string' || !html.trim()) return res.status(400).json({ error: 'HTML vazio.' });
+  try {
+    const safeTitle = typeof title === 'string' && title.trim() ? title.trim().slice(0, 80) : null;
+    const r = await pool.query(
+      'UPDATE sites SET html = $1, title = COALESCE($2, title), updated_at = NOW() WHERE id = $3 RETURNING id',
+      [html, safeTitle, id]
+    );
+    if (!r.rows[0]) return res.status(404).json({ error: 'Site não encontrado.' });
+    logAdmin(req, `editou site ${id}`);
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('Admin save site error:', err.message);
+    res.status(500).json({ error: 'Erro ao salvar site.' });
+  }
+});
+
+// ── Colocar no ar / tirar do ar ──
+app.post('/admin/sites/:id/published', ...admin, async (req, res) => {
+  const id = parseSiteId(req.params.id);
+  if (!id) return res.status(400).json({ error: 'Site inválido.' });
+  const published = req.body?.published === true;
+  try {
+    const r = await pool.query('UPDATE sites SET published = $1 WHERE id = $2 AND (slug IS NOT NULL OR $1 = FALSE) RETURNING id', [published, id]);
+    if (!r.rows[0]) return res.status(400).json({ error: published ? 'Esse site nunca foi publicado (não tem link).' : 'Site não encontrado.' });
+    logAdmin(req, `site ${id} published=${published}`);
+    res.json({ published });
+  } catch (err) {
+    console.error('Admin publish error:', err.message);
+    res.status(500).json({ error: 'Erro ao mudar publicação.' });
   }
 });
 
