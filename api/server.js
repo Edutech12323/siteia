@@ -458,6 +458,7 @@ app.post('/checkout', authRequired, async (req, res) => {
       payment_method_types: ['card'],
       line_items: [{ price: priceId, quantity: 1 }],
       mode: 'subscription',
+      allow_promotion_codes: true,   // campo "cupom" na tela do Stripe (ex: NATAL20)
       success_url: `https://edutech12323.github.io/siteia?sucesso=1&session_id={CHECKOUT_SESSION_ID}`,
       cancel_url:  `https://edutech12323.github.io/siteia?cancelado=1`,
       metadata: { userId: user.id, plan },

@@ -1129,7 +1129,52 @@ if (params.get('cancelado')) {
   window.history.replaceState({}, '', window.location.pathname);
 }
 
+// ═════════════════════════════════════════════
+//   NATAL — liga até 26/12/2026 00:00 (Brasília) e some sozinho
+// ═════════════════════════════════════════════
+const XMAS_END = new Date('2026-12-26T00:00:00-03:00');
+
+function startChristmas() {
+  if (Date.now() >= XMAS_END.getTime()) return;
+
+  document.getElementById('xmasBar').style.display = '';
+  document.getElementById('xmasCount').style.display = '';
+  document.querySelectorAll('.xmas-only').forEach(e => { e.style.display = ''; });
+
+  // Contagem regressiva
+  const pad = n => String(n).padStart(2, '0');
+  const tick = () => {
+    const left = XMAS_END.getTime() - Date.now();
+    if (left <= 0) { location.reload(); return; }   // acabou: recarrega sem o tema
+    const s = Math.floor(left / 1000);
+    document.getElementById('xmasDays').textContent  = Math.floor(s / 86400);
+    document.getElementById('xmasHours').textContent = pad(Math.floor(s % 86400 / 3600));
+    document.getElementById('xmasMins').textContent  = pad(Math.floor(s % 3600 / 60));
+    document.getElementById('xmasSecs').textContent  = pad(s % 60);
+  };
+  tick();
+  setInterval(tick, 1000);
+
+  // Neve (não roda se a pessoa pediu menos movimento no aparelho)
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const snow  = document.getElementById('xmasSnow');
+  const count = window.innerWidth < 700 ? 18 : 35;
+  for (let i = 0; i < count; i++) {
+    const f = document.createElement('span');
+    f.className = 'xmas-flake';
+    f.textContent = '❄';
+    f.style.left = Math.random() * 100 + 'vw';
+    f.style.fontSize = (8 + Math.random() * 10) + 'px';
+    f.style.opacity = (0.3 + Math.random() * 0.5).toFixed(2);
+    f.style.setProperty('--drift', (Math.random() * 80 - 40) + 'px');
+    f.style.animationDuration = (8 + Math.random() * 10) + 's';
+    f.style.animationDelay = (-Math.random() * 18) + 's';
+    snow.appendChild(f);
+  }
+}
+
 // ── Init ───────────────────────────────────────
+startChristmas();
 updateAuthUI();
 loadMySites();
 refreshMe();

@@ -4,9 +4,16 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SiteGen — Crie seu site com IA</title>
-  <link rel="stylesheet" href="frontend/css/style.css?v=13" />
+  <link rel="stylesheet" href="frontend/css/style.css?v=14" />
 </head>
 <body>
+
+  <!-- NATAL (some sozinho em 26/12) -->
+  <div class="xmas-bar" id="xmasBar" style="display:none">
+    🎄 Natal: <strong>20% off no plano Empresa</strong> com o cupom <code>NATAL20</code>
+    <button class="xmas-bar-btn" onclick="handleCheckout('empresa')">Quero o desconto</button>
+  </div>
+  <div class="xmas-snow" id="xmasSnow" aria-hidden="true"></div>
 
   <!-- NAVBAR -->
   <nav class="nav">
@@ -55,6 +62,15 @@
         </button>
       </div>
       <p class="hero-hint">Grátis para testar · Sem cartão de crédito</p>
+      <div class="xmas-count" id="xmasCount" style="display:none">
+        <p>🎅 Promoção de Natal do plano Empresa acaba em:</p>
+        <div class="xmas-count-boxes">
+          <div><strong id="xmasDays">0</strong><span>dias</span></div>
+          <div><strong id="xmasHours">00</strong><span>horas</span></div>
+          <div><strong id="xmasMins">00</strong><span>min</span></div>
+          <div><strong id="xmasSecs">00</strong><span>seg</span></div>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -282,8 +298,10 @@
           <button class="btn-primary btn-full" onclick="handleCheckout('pro')">Assinar Pro</button>
         </div>
         <div class="pricing-card">
+          <div class="pricing-badge xmas-only" style="display:none">🎄 20% off no Natal</div>
           <h3>Empresa</h3>
           <div class="price">R$ 199<span>/mês</span></div>
+          <p class="price-desc xmas-only" style="display:none">Com <code>NATAL20</code>: R$ 159,20 por mês</p>
           <p class="price-desc">Para agências</p>
           <ul>
             <li>✓ Tudo do Pro</li>
@@ -376,7 +394,7 @@
   <!-- TOAST -->
   <div class="toast" id="toast"></div>
 
-  <script src="frontend/js/app.js?v=13"></script>
+  <script src="frontend/js/app.js?v=14"></script>
   <!--Start of Tawk.to Script-->
   <script type="text/javascript">
   var Tawk_API=Tawk_API||{}, Tawk_LoadStart=new Date();
