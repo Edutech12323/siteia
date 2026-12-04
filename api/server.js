@@ -52,16 +52,84 @@ async function initDB() {
   // Tabela antiga não tinha essas colunas
   await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS stripe_customer TEXT`);
   await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS generations INT NOT NULL DEFAULT 0`);
+  // Sites salvos de cada usuário
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS sites (
+      id         SERIAL PRIMARY KEY,
+      user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      title      TEXT NOT NULL,
+      html       TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
   console.log('✦ Banco de dados pronto');
 }
 
 // ── Limites por plano ─────────────────────────────────────────────────────
 const PLAN_LIMITS = { free: 1, pro: Infinity, empresa: Infinity };
 const PLAN_FEATURES = {
-  free:    { logo: false, download: false },
-  pro:     { logo: true,  download: true  },
-  empresa: { logo: true,  download: true  },
+  free:    { logo: false, download: false, maxSites: 0,        branding: true  },
+  pro:     { logo: true,  download: true,  maxSites: 5,        branding: true  },
+  empresa: { logo: true,  download: true,  maxSites: Infinity, branding: false },
 };
+
+// Selo "Feito com SiteGen" (some no plano Empresa)
+const BRAND_TAG = '<a data-sitegen-brand href="https://edutech12323.github.io/siteia" target="_blank" style="position:fixed;bottom:10px;left:10px;z-index:9999;background:#000;color:#fff;font:600 11px system-ui,sans-serif;padding:5px 10px;border-radius:20px;text-decoration:none;opacity:.85">Feito com SiteGen</a>';
+function addBranding(html) {
+  if (html.includes('data-sitegen-brand')) return html;
+  const i = html.lastIndexOf('</body>');
+  return i === -1 ? html + BRAND_TAG : html.slice(0, i) + BRAND_TAG + html.slice(i);
+}
+function removeBranding(html) {
+  return html.replace(/<a data-sitegen-brand[^>]*>.*?<\/a>/g, '');
+}
+
+// Tira imagens base64 do HTML antes de mandar ao Gemini (economiza tokens)
+function stripImages(html) {
+  const images = [];
+  const clean = html.replace(/data:image\/[a-z+.-]+;base64,[A-Za-z0-9+/=]+/g, (m) => {
+    images.push(m);
+    return `__IMG${images.length - 1}__`;
+  });
+  return { clean, images };
+}
+function restoreImages(html, images) {
+  return html.replace(/__IMG(\d+)__/g, (m, n) => images[Number(n)] ?? m);
+}
+
+// Chamada ao Gemini — devolve { html } ou { status, error }
+async function callGemini(systemPrompt, userText) {
+  const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent?key=${process.env.GEMINI_API_KEY}`;
+  const geminiRes = await fetch(geminiUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      system_instruction: { parts: [{ text: systemPrompt }] },
+      contents: [{ parts: [{ text: userText }] }],
+      generationConfig: { maxOutputTokens: 16384, temperature: 0.7 },
+    }),
+  });
+  if (!geminiRes.ok) {
+    const errData = await geminiRes.json().catch(() => ({}));
+    console.error('Gemini error:', geminiRes.status, JSON.stringify(errData).slice(0, 500));
+    if (geminiRes.status === 429) return { status: 429, error: 'Limite do Gemini atingido. Tente em instantes.' };
+    return { status: 500, error: 'Erro ao chamar o Gemini. Tente novamente.' };
+  }
+  const data = await geminiRes.json();
+  let html = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ?? '';
+  if (!html) return { status: 500, error: 'Gemini não retornou conteúdo.' };
+  html = html.replace(/^```html\s*/i, '').replace(/^```\s*/i, '').replace(/\s*```$/, '');
+  const start = html.indexOf('<!DOCTYPE');
+  const end   = html.lastIndexOf('</html>');
+  if (start !== -1 && end !== -1) html = html.slice(start, end + 7);
+  return { html };
+}
+
+async function getUser(id) {
+  const r = await pool.query('SELECT * FROM users WHERE id = $1', [id]);
+  return r.rows[0] || null;
+}
 
 // ── Segurança: Headers ────────────────────────────────────────────────────
 app.use(helmet({ contentSecurityPolicy: false }));
@@ -74,7 +142,7 @@ app.use(cors({
     'https://edutech12323.github.io',
     'null',
   ],
-  methods: ['GET', 'POST'],
+  methods: ['GET', 'POST', 'PUT', 'DELETE'],
   allowedHeaders: ['Content-Type', 'Authorization'],
 }));
 
@@ -109,7 +177,10 @@ app.post('/webhook/stripe', express.raw({ type: 'application/json' }), async (re
 });
 
 // ── Body parsing (depois do webhook) ─────────────────────────────────────
-app.use(express.json({ limit: '10kb' }));
+// Rotas /sites recebem o HTML inteiro (com logo), então têm limite maior
+const jsonSmall = express.json({ limit: '10kb' });
+const jsonLarge = express.json({ limit: '4mb' });
+app.use((req, res, next) => (req.path.startsWith('/sites') ? jsonLarge : jsonSmall)(req, res, next));
 
 // ── Rate Limiting ─────────────────────────────────────────────────────────
 const globalLimiter = rateLimit({
@@ -321,48 +392,174 @@ REGRAS:
 - Comece com <!DOCTYPE html> e termine com </html>${logoInstrucao}`;
 
   try {
-    const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent?key=${process.env.GEMINI_API_KEY}`;
+    const result = await callGemini(systemPrompt, `Crie um site para: ${cleanPrompt}`);
+    if (result.error) return res.status(result.status).json({ error: result.error });
 
-    const geminiRes = await fetch(geminiUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        system_instruction: { parts: [{ text: systemPrompt }] },
-        contents: [{ parts: [{ text: `Crie um site para: ${cleanPrompt}` }] }],
-        generationConfig: { maxOutputTokens: 8192, temperature: 0.7 },
-      }),
-    });
-
-    if (!geminiRes.ok) {
-      const errData = await geminiRes.json().catch(() => ({}));
-      console.error('Gemini error:', geminiRes.status, errData);
-      if (geminiRes.status === 429) return res.status(429).json({ error: 'Limite do Gemini atingido. Tente em instantes.' });
-      return res.status(500).json({ error: 'Erro ao chamar o Gemini. Tente novamente.' });
-    }
-
-    const geminiData = await geminiRes.json();
-    let html = geminiData?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ?? '';
-    if (!html) return res.status(500).json({ error: 'Gemini não retornou conteúdo.' });
-
-    html = html.replace(/^```html\s*/i, '').replace(/^```\s*/i, '').replace(/\s*```$/, '');
-    const start = html.indexOf('<!DOCTYPE');
-    const end   = html.lastIndexOf('</html>');
-    if (start !== -1 && end !== -1) html = html.slice(start, end + 7);
+    let html = result.html;
     if (logoBase64) html = html.split('__LOGO__').join(logoBase64);
+    if (PLAN_FEATURES[userPlan]?.branding) html = addBranding(html);
 
     if (req.user) {
       await pool.query('UPDATE users SET generations = generations + 1 WHERE id = $1', [req.user.id])
         .catch(err => console.error('Counter error:', err.message));
     }
 
+    // Salva o site automaticamente (Pro: até 5, Empresa: ilimitado)
+    let siteId = null;
+    let saveLimit = false;
+    const maxSites = PLAN_FEATURES[userPlan]?.maxSites ?? 0;
+    if (req.user && maxSites > 0) {
+      try {
+        const count = await pool.query('SELECT COUNT(*)::int AS n FROM sites WHERE user_id = $1', [req.user.id]);
+        if (count.rows[0].n < maxSites) {
+          const title = cleanPrompt.slice(0, 60);
+          const ins = await pool.query(
+            'INSERT INTO sites (user_id, title, html) VALUES ($1, $2, $3) RETURNING id',
+            [req.user.id, title, html]
+          );
+          siteId = ins.rows[0].id;
+        } else {
+          saveLimit = true;
+        }
+      } catch (err) { console.error('Save site error:', err.message); }
+    }
+
     res.json({
       html,
       canDownload: PLAN_FEATURES[userPlan]?.download ?? false,
       plan: userPlan,
+      siteId,
+      saveLimit,
     });
   } catch (err) {
     console.error('Generate error:', err.message);
     res.status(500).json({ error: 'Erro ao gerar site. Tente novamente.' });
+  }
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// MEUS SITES (só Pro e Empresa)
+// ═══════════════════════════════════════════════════════════════════════════
+
+// Confere se o usuário tem plano pago; devolve o usuário ou responde erro
+async function requirePaid(req, res) {
+  const user = await getUser(req.user.id);
+  if (!user) { res.status(404).json({ error: 'Usuário não encontrado.' }); return null; }
+  if (!(PLAN_FEATURES[user.plan]?.maxSites > 0)) {
+    res.status(403).json({ error: 'Faça upgrade para salvar e editar sites.' });
+    return null;
+  }
+  return user;
+}
+function parseSiteId(raw) {
+  const id = Number(raw);
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
+
+// ── GET /sites — lista ────────────────────────────────────────────────────
+app.get('/sites', authRequired, async (req, res) => {
+  try {
+    const user = await requirePaid(req, res); if (!user) return;
+    const r = await pool.query(
+      'SELECT id, title, created_at, updated_at FROM sites WHERE user_id = $1 ORDER BY updated_at DESC',
+      [user.id]
+    );
+    const max = PLAN_FEATURES[user.plan].maxSites;
+    res.json({ sites: r.rows, max: Number.isFinite(max) ? max : null });
+  } catch (err) {
+    console.error('List sites error:', err.message);
+    res.status(500).json({ error: 'Erro ao listar sites.' });
+  }
+});
+
+// ── GET /sites/:id — abre um site ─────────────────────────────────────────
+app.get('/sites/:id', authRequired, async (req, res) => {
+  const id = parseSiteId(req.params.id);
+  if (!id) return res.status(400).json({ error: 'Site inválido.' });
+  try {
+    const user = await requirePaid(req, res); if (!user) return;
+    const r = await pool.query('SELECT id, title, html FROM sites WHERE id = $1 AND user_id = $2', [id, user.id]);
+    if (!r.rows[0]) return res.status(404).json({ error: 'Site não encontrado.' });
+    res.json(r.rows[0]);
+  } catch (err) {
+    console.error('Get site error:', err.message);
+    res.status(500).json({ error: 'Erro ao abrir site.' });
+  }
+});
+
+// ── PUT /sites/:id — salva edição (textos / cores) ────────────────────────
+app.put('/sites/:id', authRequired, async (req, res) => {
+  const id = parseSiteId(req.params.id);
+  if (!id) return res.status(400).json({ error: 'Site inválido.' });
+  let { html, title } = req.body || {};
+  if (typeof html !== 'string' || !html.trim()) return res.status(400).json({ error: 'HTML vazio.' });
+  try {
+    const user = await requirePaid(req, res); if (!user) return;
+    html = PLAN_FEATURES[user.plan].branding ? addBranding(html) : removeBranding(html);
+    const safeTitle = typeof title === 'string' && title.trim() ? title.trim().slice(0, 80) : null;
+    const r = await pool.query(
+      `UPDATE sites SET html = $1, title = COALESCE($2, title), updated_at = NOW()
+       WHERE id = $3 AND user_id = $4 RETURNING id`,
+      [html, safeTitle, id, user.id]
+    );
+    if (!r.rows[0]) return res.status(404).json({ error: 'Site não encontrado.' });
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('Save site error:', err.message);
+    res.status(500).json({ error: 'Erro ao salvar site.' });
+  }
+});
+
+// ── DELETE /sites/:id ─────────────────────────────────────────────────────
+app.delete('/sites/:id', authRequired, async (req, res) => {
+  const id = parseSiteId(req.params.id);
+  if (!id) return res.status(400).json({ error: 'Site inválido.' });
+  try {
+    const r = await pool.query('DELETE FROM sites WHERE id = $1 AND user_id = $2 RETURNING id', [id, req.user.id]);
+    if (!r.rows[0]) return res.status(404).json({ error: 'Site não encontrado.' });
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('Delete site error:', err.message);
+    res.status(500).json({ error: 'Erro ao excluir site.' });
+  }
+});
+
+// ── POST /sites/:id/ai — edita o site com a IA ────────────────────────────
+app.post('/sites/:id/ai', generateLimiter, authRequired, async (req, res) => {
+  const id = parseSiteId(req.params.id);
+  if (!id) return res.status(400).json({ error: 'Site inválido.' });
+  const { instruction, html: draftHtml } = req.body || {};
+  if (!instruction || typeof instruction !== 'string')
+    return res.status(400).json({ error: 'Escreva o que quer mudar.' });
+  const cleanInstruction = sanitizePrompt(instruction.slice(0, 500));
+  if (!cleanInstruction) return res.status(400).json({ error: 'Pedido contém conteúdo não permitido.' });
+
+  try {
+    const user = await requirePaid(req, res); if (!user) return;
+    const r = await pool.query('SELECT html FROM sites WHERE id = $1 AND user_id = $2', [id, user.id]);
+    if (!r.rows[0]) return res.status(404).json({ error: 'Site não encontrado.' });
+
+    // Usa o rascunho da tela (com edições ainda não salvas), se veio
+    const baseHtml = typeof draftHtml === 'string' && draftHtml.trim() ? draftHtml : r.rows[0].html;
+    const { clean, images } = stripImages(removeBranding(baseHtml));
+
+    const systemPrompt = `Você é um desenvolvedor web expert. Você recebe um site HTML completo e um pedido de alteração.
+
+REGRAS:
+- Aplique SOMENTE a alteração pedida. Mantenha todo o resto igual.
+- Retorne APENAS o HTML completo (do <!DOCTYPE html> ao </html>)
+- Mantenha os marcadores como __IMG0__, __IMG1__ exatamente como estão
+- NÃO inclua JavaScript externo`;
+
+    const result = await callGemini(systemPrompt, `PEDIDO: ${cleanInstruction}\n\nSITE ATUAL:\n${clean}`);
+    if (result.error) return res.status(result.status).json({ error: result.error });
+
+    let html = restoreImages(result.html, images);
+    if (PLAN_FEATURES[user.plan].branding) html = addBranding(html);
+    res.json({ html });
+  } catch (err) {
+    console.error('AI edit error:', err.message);
+    res.status(500).json({ error: 'Erro ao editar com IA.' });
   }
 });
 
@@ -380,9 +577,9 @@ app.get('/me', authRequired, async (req, res) => {
 // ── GET /plans ────────────────────────────────────────────────────────────
 app.get('/plans', (req, res) => {
   res.json({
-    free:    { name: 'Grátis',  price: 0,   generations: 1,  logo: false, download: false },
-    pro:     { name: 'Pro',     price: 49,  generations: -1, logo: true,  download: true  },
-    empresa: { name: 'Empresa', price: 199, generations: -1, logo: true,  download: true  },
+    free:    { name: 'Grátis',  price: 0,   generations: 1,  logo: false, download: false, sites: 0,  branding: true  },
+    pro:     { name: 'Pro',     price: 49,  generations: -1, logo: true,  download: true,  sites: 5,  branding: true  },
+    empresa: { name: 'Empresa', price: 199, generations: -1, logo: true,  download: true,  sites: -1, branding: false },
   });
 });
 

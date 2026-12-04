@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SiteGen — Crie seu site com IA</title>
-  <link rel="stylesheet" href="css/style.css?v=3" />
+  <link rel="stylesheet" href="css/style.css?v=4" />
 </head>
 <body>
 
@@ -66,6 +66,7 @@
         <div class="result-actions">
           <button class="btn-outline" onclick="copyCode()">Copiar HTML</button>
           <button class="btn-primary" id="downloadBtn" onclick="downloadCode()">Baixar site</button>
+          <button class="btn-outline" id="editResultBtn" onclick="openEditor(currentSiteId)" style="display:none">✎ Editar este site</button>
           <button class="btn-primary" id="upgradeResultBtn" onclick="handleCheckout('pro')" style="display:none;background:#000;border-color:#fff;">⚡ Upgrade para baixar</button>
         </div>
       </div>
@@ -74,11 +75,61 @@
         <button class="tab" data-tab="code" onclick="switchTab('code')">Código HTML</button>
       </div>
       <div class="tab-content" id="tabPreview">
-        <iframe id="previewFrame" class="preview-frame" title="Preview do site gerado"></iframe>
+        <iframe id="previewFrame" class="preview-frame" title="Preview do site gerado" sandbox="allow-same-origin"></iframe>
       </div>
       <div class="tab-content" id="tabCode" style="display:none">
         <pre class="code-block" id="codeBlock"></pre>
       </div>
+    </div>
+  </section>
+
+  <!-- MEUS SITES -->
+  <section class="section" id="meusSites" style="display:none">
+    <div class="container">
+      <div class="result-header">
+        <h2>Meus sites</h2>
+        <span class="sites-count" id="sitesCount"></span>
+      </div>
+      <div class="sites-grid" id="sitesGrid"></div>
+    </div>
+  </section>
+
+  <!-- EDITOR -->
+  <section class="section editor-section" id="editorSection" style="display:none">
+    <div class="container">
+      <div class="result-header">
+        <input class="editor-title" id="editorTitle" maxlength="80" aria-label="Nome do site" />
+        <div class="result-actions">
+          <button class="btn-outline" onclick="closeEditor()">Fechar</button>
+          <button class="btn-outline" onclick="downloadEditor()">Baixar</button>
+          <button class="btn-primary" id="editorSaveBtn" onclick="saveEditor()">Salvar</button>
+        </div>
+      </div>
+
+      <div class="editor-tools">
+        <div class="editor-box">
+          <h4>✦ Editar com IA</h4>
+          <div class="editor-ai">
+            <input id="editorAiInput" maxlength="500" placeholder='Ex: "Muda o fundo para azul escuro e adiciona uma seção de depoimentos"' />
+            <button class="btn-primary" id="editorAiBtn" onclick="applyAiEdit()">
+              <span id="editorAiLabel">Aplicar</span>
+              <span id="editorAiLoader" class="loader" style="display:none"></span>
+            </button>
+          </div>
+        </div>
+
+        <div class="editor-box">
+          <h4>🎨 Cores do site</h4>
+          <div class="editor-colors" id="editorColors"></div>
+        </div>
+
+        <div class="editor-box">
+          <h4>✎ Textos</h4>
+          <p class="editor-hint">Clique em qualquer texto do site abaixo e digite para trocar.</p>
+        </div>
+      </div>
+
+      <iframe id="editorFrame" class="preview-frame" title="Editor do site" sandbox="allow-same-origin"></iframe>
     </div>
   </section>
 
@@ -158,6 +209,7 @@
             <li>✓ 1 geração</li>
             <li>✓ Preview instantâneo</li>
             <li>✗ Download do site</li>
+            <li>✗ Salvar e editar sites</li>
             <li>✗ Logo da empresa</li>
             <li>✗ Domínio personalizado</li>
           </ul>
@@ -170,10 +222,10 @@
           <p class="price-desc">Para profissionais</p>
           <ul>
             <li>✓ Gerações ilimitadas</li>
+            <li>✓ Até 5 sites salvos</li>
+            <li>✓ Editor: IA, cores e textos</li>
             <li>✓ Adicionar logo da empresa</li>
             <li>✓ Download do site</li>
-            <li>✓ Edição de código</li>
-            <li>✓ Suporte prioritário</li>
           </ul>
           <button class="btn-primary btn-full" onclick="handleCheckout('pro')">Assinar Pro</button>
         </div>
@@ -183,10 +235,10 @@
           <p class="price-desc">Para agências</p>
           <ul>
             <li>✓ Tudo do Pro</li>
-            <li>✓ Multi-usuários</li>
-            <li>✓ API de acesso</li>
-            <li>✓ White-label</li>
-            <li>✓ SLA garantido</li>
+            <li>✓ Sites salvos ilimitados</li>
+            <li>✓ Sem o selo "Feito com SiteGen"</li>
+            <li>✓ Suporte prioritário</li>
+            <li>◷ Contas da equipe (em breve)</li>
           </ul>
           <button class="btn-outline btn-full" onclick="handleCheckout('empresa')">Assinar Empresa</button>
         </div>
@@ -248,7 +300,7 @@
   <!-- TOAST -->
   <div class="toast" id="toast"></div>
 
-  <script src="js/app.js?v=3"></script>
+  <script src="js/app.js?v=4"></script>
   <!--Start of Tawk.to Script-->
   <script type="text/javascript">
   var Tawk_API=Tawk_API||{}, Tawk_LoadStart=new Date();

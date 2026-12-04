@@ -61,6 +61,7 @@ async function handleLogin() {
     closeModal();
     showToast('Login realizado! ✓');
     updateAuthUI();
+    loadMySites();
   } catch { showModalMsg('Erro ao conectar com o servidor.'); }
 }
 
@@ -115,6 +116,17 @@ function updateAuthUI() {
     badge.style.cssText = 'border:1px solid #333;border-radius:20px;padding:4px 12px;font-size:12px;color:#aaa;';
     links.appendChild(badge);
 
+    // Botão Meus sites (só planos pagos)
+    if (plan !== 'free') {
+      const sitesBtn = document.createElement('button');
+      sitesBtn.className = 'btn-outline auth-btn';
+      sitesBtn.textContent = 'Meus sites';
+      sitesBtn.onclick = () => {
+        loadMySites().then(() => document.getElementById('meusSites').scrollIntoView({ behavior: 'smooth' }));
+      };
+      links.appendChild(sitesBtn);
+    }
+
     // Botão upgrade (só free)
     if (plan === 'free') {
       const upBtn = document.createElement('button');
@@ -162,6 +174,7 @@ function useExample(text) {
 // ── Generate site ──────────────────────────────
 let generatedHTML = '';
 let canDownload   = false;
+let currentSiteId = null;
 
 async function handleHeroGenerate() {
   const prompt = document.getElementById('heroPrompt').value.trim();
@@ -199,7 +212,10 @@ async function handleHeroGenerate() {
 
     generatedHTML = data.html;
     canDownload   = data.canDownload;
+    currentSiteId = data.siteId || null;
     showResult(generatedHTML, canDownload);
+    if (currentSiteId) loadMySites();
+    if (data.saveLimit) showToast('Limite de sites salvos atingido. Apague um em Meus sites ou faça upgrade para Empresa.', 6000);
   } catch {
     showToast('Erro ao conectar com a API.');
   } finally {
@@ -214,9 +230,11 @@ function showResult(html, allowDownload) {
   section.style.display = '';
   section.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
-  const frame = document.getElementById('previewFrame');
-  const doc = frame.contentDocument || frame.contentWindow.document;
-  doc.open(); doc.write(html); doc.close();
+  // srcdoc + sandbox: o HTML gerado não consegue rodar scripts nem ler o login
+  document.getElementById('previewFrame').srcdoc = html;
+
+  const editBtn = document.getElementById('editResultBtn');
+  if (editBtn) editBtn.style.display = currentSiteId ? '' : 'none';
 
   document.getElementById('codeBlock').textContent = html;
 
@@ -254,6 +272,223 @@ function downloadCode() {
   showToast('Download iniciado! ✓');
 }
 
+// ═════════════════════════════════════════════
+//   MEUS SITES
+// ═════════════════════════════════════════════
+function authHeaders(json = false) {
+  const h = { 'Authorization': `Bearer ${getToken()}` };
+  if (json) h['Content-Type'] = 'application/json';
+  return h;
+}
+
+async function loadMySites() {
+  const section = document.getElementById('meusSites');
+  if (!getToken() || getUserPlan() === 'free') { section.style.display = 'none'; return; }
+  try {
+    const res  = await fetch(`${API_BASE}/sites`, { headers: authHeaders() });
+    const data = await res.json();
+    if (!res.ok) { section.style.display = 'none'; return; }
+
+    section.style.display = '';
+    document.getElementById('sitesCount').textContent =
+      data.max ? `${data.sites.length} de ${data.max}` : `${data.sites.length} sites`;
+
+    const grid = document.getElementById('sitesGrid');
+    grid.innerHTML = '';
+    if (!data.sites.length) {
+      const empty = document.createElement('p');
+      empty.className = 'editor-hint';
+      empty.textContent = 'Nenhum site salvo ainda. Gere um site lá em cima.';
+      grid.appendChild(empty);
+      return;
+    }
+    data.sites.forEach(site => {
+      const card = document.createElement('div');
+      card.className = 'site-card';
+
+      const title = document.createElement('h4');
+      title.textContent = site.title;          // textContent: título nunca vira HTML
+      const date = document.createElement('p');
+      date.textContent = 'Editado em ' + new Date(site.updated_at).toLocaleString('pt-BR');
+
+      const actions = document.createElement('div');
+      actions.className = 'site-card-actions';
+      const editBtn = document.createElement('button');
+      editBtn.className = 'btn-primary';
+      editBtn.textContent = 'Editar';
+      editBtn.onclick = () => openEditor(site.id);
+      const delBtn = document.createElement('button');
+      delBtn.className = 'btn-outline';
+      delBtn.textContent = 'Excluir';
+      delBtn.onclick = () => deleteSite(site.id, site.title);
+      actions.append(editBtn, delBtn);
+
+      card.append(title, date, actions);
+      grid.appendChild(card);
+    });
+  } catch { section.style.display = 'none'; }
+}
+
+async function deleteSite(id, title) {
+  if (!confirm(`Excluir o site "${title}"? Isso não pode ser desfeito.`)) return;
+  try {
+    const res = await fetch(`${API_BASE}/sites/${id}`, { method: 'DELETE', headers: authHeaders() });
+    const data = await res.json();
+    if (!res.ok) { showToast(data.error || 'Erro ao excluir.'); return; }
+    if (editorSiteId === id) closeEditor();
+    showToast('Site excluído.');
+    loadMySites();
+  } catch { showToast('Erro ao conectar com o servidor.'); }
+}
+
+// ═════════════════════════════════════════════
+//   EDITOR (IA + cores + textos)
+// ═════════════════════════════════════════════
+let editorSiteId = null;
+
+async function openEditor(id) {
+  if (!id) return;
+  try {
+    const res  = await fetch(`${API_BASE}/sites/${id}`, { headers: authHeaders() });
+    const data = await res.json();
+    if (!res.ok) { showToast(data.error || 'Erro ao abrir site.'); return; }
+    editorSiteId = id;
+    document.getElementById('editorTitle').value = data.title;
+    document.getElementById('editorSection').style.display = '';
+    loadIntoEditor(data.html);
+    document.getElementById('editorSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch { showToast('Erro ao conectar com o servidor.'); }
+}
+
+function closeEditor() {
+  editorSiteId = null;
+  document.getElementById('editorSection').style.display = 'none';
+}
+
+// Coloca o HTML no iframe e liga a edição de textos
+function loadIntoEditor(html) {
+  const frame = document.getElementById('editorFrame');
+  frame.onload = () => {
+    const doc = frame.contentDocument;
+    if (!doc) return;
+    doc.designMode = 'on';     // deixa clicar e digitar em qualquer texto
+    renderColors();
+  };
+  frame.srcdoc = html;
+}
+
+// Lê o HTML atual do editor (já com os textos trocados)
+function getEditorHtml() {
+  const doc = document.getElementById('editorFrame').contentDocument;
+  if (!doc || !doc.documentElement) return '';
+  return '<!DOCTYPE html>\n' + doc.documentElement.outerHTML;
+}
+
+// Cores em #hex usadas no CSS do site
+const COLOR_RE = /(?<=[:\s,(])#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b/g;
+
+function toSixDigits(hex) {
+  hex = hex.replace('#', '').toLowerCase();
+  if (hex.length === 3) hex = hex.split('').map(c => c + c).join('');
+  return '#' + hex;
+}
+
+function renderColors() {
+  const box  = document.getElementById('editorColors');
+  const html = getEditorHtml();
+  const counts = {};
+  (html.match(COLOR_RE) || []).forEach(c => {
+    const key = c.toLowerCase();
+    counts[key] = (counts[key] || 0) + 1;
+  });
+  const colors = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 10).map(e => e[0]);
+
+  box.innerHTML = '';
+  if (!colors.length) {
+    const p = document.createElement('p');
+    p.className = 'editor-hint';
+    p.textContent = 'Nenhuma cor encontrada. Use a IA: "muda a cor principal para azul".';
+    box.appendChild(p);
+    return;
+  }
+  colors.forEach(original => {
+    const label = document.createElement('label');
+    label.className = 'color-chip';
+    const input = document.createElement('input');
+    input.type  = 'color';
+    input.value = toSixDigits(original);
+    input.title = 'Trocar ' + original;
+    input.addEventListener('change', () => replaceColor(original, input.value));
+    label.appendChild(input);
+    box.appendChild(label);
+  });
+}
+
+function replaceColor(oldColor, newColor) {
+  const html = getEditorHtml();
+  const escaped = oldColor.replace('#', '\\#');
+  const re = new RegExp(`(?<=[:\\s,(])${escaped}\\b`, 'gi');
+  loadIntoEditor(html.replace(re, newColor));
+}
+
+async function applyAiEdit() {
+  const input = document.getElementById('editorAiInput');
+  const instruction = input.value.trim();
+  if (!instruction) { showToast('Escreva o que quer mudar.'); return; }
+
+  const btn    = document.getElementById('editorAiBtn');
+  const label  = document.getElementById('editorAiLabel');
+  const loader = document.getElementById('editorAiLoader');
+  btn.disabled = true; label.style.display = 'none'; loader.style.display = 'inline-block';
+
+  try {
+    const res = await fetch(`${API_BASE}/sites/${editorSiteId}/ai`, {
+      method: 'POST',
+      headers: authHeaders(true),
+      body: JSON.stringify({ instruction, html: getEditorHtml() }),
+    });
+    const data = await res.json();
+    if (!res.ok) { showToast(data.error || 'Erro ao editar com IA.'); return; }
+    loadIntoEditor(data.html);
+    input.value = '';
+    showToast('Pronto! Clique em Salvar para guardar. ✓');
+  } catch {
+    showToast('Erro ao conectar com a API.');
+  } finally {
+    btn.disabled = false; label.style.display = ''; loader.style.display = 'none';
+  }
+}
+
+async function saveEditor() {
+  const html = getEditorHtml();
+  if (!html || !editorSiteId) return;
+  const btn = document.getElementById('editorSaveBtn');
+  btn.disabled = true;
+  try {
+    const res = await fetch(`${API_BASE}/sites/${editorSiteId}`, {
+      method: 'PUT',
+      headers: authHeaders(true),
+      body: JSON.stringify({ html, title: document.getElementById('editorTitle').value }),
+    });
+    const data = await res.json();
+    if (!res.ok) { showToast(data.error || 'Erro ao salvar.'); return; }
+    showToast('Site salvo! ✓');
+    loadMySites();
+  } catch {
+    showToast('Erro ao conectar com o servidor.');
+  } finally { btn.disabled = false; }
+}
+
+function downloadEditor() {
+  const html = getEditorHtml();
+  if (!html) return;
+  const blob = new Blob([html], { type: 'text/html' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = (document.getElementById('editorTitle').value || 'meu-site').replace(/[^\w\- ]+/g, '').trim() + '.html';
+  a.click();
+}
+
 // ── Verifica sucesso/cancelamento do Stripe ────
 const params = new URLSearchParams(window.location.search);
 if (params.get('sucesso')) {
@@ -279,4 +514,5 @@ if (params.get('cancelado')) {
 
 // ── Init ───────────────────────────────────────
 updateAuthUI();
+loadMySites();
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
