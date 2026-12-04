@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SiteGen — Crie seu site com IA</title>
-  <link rel="stylesheet" href="frontend/css/style.css?v=7" />
+  <link rel="stylesheet" href="frontend/css/style.css?v=8" />
 </head>
 <body>
 
@@ -263,9 +263,9 @@
       <img class="logo" src="frontend/img/logo.png" alt="SiteGen" style="height:28px;width:auto;" />
       <p>© 2026 SiteGen. Todos os direitos reservados.</p>
       <div class="footer-links">
-        <a href="#">Termos</a>
-        <a href="#">Privacidade</a>
-        <a href="#">Contato</a>
+        <a href="termos.html">Termos</a>
+        <a href="privacidade.html">Privacidade</a>
+        <a href="#" onclick="event.preventDefault(); if (window.Tawk_API && Tawk_API.maximize) Tawk_API.maximize();">Contato</a>
       </div>
     </div>
   </footer>
@@ -325,6 +325,7 @@
           <input type="password" id="regPassword" placeholder="Mínimo 8 caracteres" />
         </div>
         <button class="btn-primary btn-full" onclick="handleRegister()">Criar conta grátis</button>
+        <p class="terms-note">Ao criar a conta, você aceita os <a href="termos.html" target="_blank">Termos de Uso</a> e a <a href="privacidade.html" target="_blank">Política de Privacidade</a>.</p>
         <p class="modal-switch">Já tem conta? <a onclick="openModal('login')">Entrar</a></p>
       </div>
       <div id="modalMsg" class="modal-msg" style="display:none"></div>
@@ -334,7 +335,7 @@
   <!-- TOAST -->
   <div class="toast" id="toast"></div>
 
-  <script src="frontend/js/app.js?v=7"></script>
+  <script src="frontend/js/app.js?v=8"></script>
   <!--Start of Tawk.to Script-->
   <script type="text/javascript">
   var Tawk_API=Tawk_API||{}, Tawk_LoadStart=new Date();
