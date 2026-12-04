@@ -486,13 +486,26 @@ function closeEditor() {
   document.getElementById('editorSection').style.display = 'none';
 }
 
-// Coloca o HTML no iframe e liga a edição de textos
+// Coloca o HTML no iframe e liga a edição de textos e imagens
 function loadIntoEditor(html) {
   const frame = document.getElementById('editorFrame');
   frame.onload = () => {
     const doc = frame.contentDocument;
     if (!doc) return;
     doc.designMode = 'on';     // deixa clicar e digitar em qualquer texto
+    selectImage(null);
+    lastRange = null;
+    // Clicar numa foto seleciona ela
+    doc.addEventListener('click', (e) => {
+      selectImage(e.target && e.target.tagName === 'IMG' ? e.target : null);
+    });
+    // Guarda onde o cursor estava, para saber onde pôr a imagem nova
+    const saveRange = () => {
+      const sel = doc.getSelection();
+      if (sel && sel.rangeCount) lastRange = sel.getRangeAt(0).cloneRange();
+    };
+    doc.addEventListener('mouseup', saveRange);
+    doc.addEventListener('keyup', saveRange);
     renderColors();
   };
   frame.srcdoc = html;
@@ -502,7 +515,121 @@ function loadIntoEditor(html) {
 function getEditorHtml() {
   const doc = document.getElementById('editorFrame').contentDocument;
   if (!doc || !doc.documentElement) return '';
-  return '<!DOCTYPE html>\n' + doc.documentElement.outerHTML;
+  // Tira a borda de seleção antes de ler, para não salvar ela
+  const sel = selectedImg;
+  if (sel) sel.style.outline = selectedOutline;
+  const html = '<!DOCTYPE html>\n' + doc.documentElement.outerHTML;
+  if (sel) sel.style.outline = '3px solid #3b82f6';
+  return html;
+}
+
+// ═════════════════════════════════════════════
+//   IMAGENS NO EDITOR
+// ═════════════════════════════════════════════
+let selectedImg = null;
+let selectedOutline = '';   // borda original da foto selecionada
+let lastRange   = null;
+let imageMode   = 'add';
+const MAX_SITE_BYTES = 7.5 * 1024 * 1024;
+
+function selectImage(img) {
+  if (selectedImg) selectedImg.style.outline = selectedOutline;
+  selectedImg = img;
+  if (img) {
+    selectedOutline = img.style.outline || '';
+    img.style.outline = '3px solid #3b82f6';
+  }
+  document.getElementById('imgReplaceBtn').disabled = !img;
+  document.getElementById('imgRemoveBtn').disabled  = !img;
+  document.getElementById('imageHint').textContent = img
+    ? 'Foto selecionada. Troque ou remova.'
+    : 'Clique numa foto do site para trocar ou remover. Para adicionar, clique no lugar do site e aperte "Adicionar imagem".';
+}
+
+function pickImage(mode) {
+  imageMode = mode;
+  const input = document.getElementById('imageFileInput');
+  input.value = '';
+  input.click();
+}
+
+// Diminui a foto no navegador: no máximo 1000px e ~80% de qualidade
+function compressImage(file) {
+  return new Promise((resolve, reject) => {
+    if (!file.type.startsWith('image/')) return reject(new Error('Escolha um arquivo de imagem.'));
+    if (file.size > 15 * 1024 * 1024) return reject(new Error('Imagem muito grande (máximo 15 MB).'));
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Não deu para ler a imagem.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Formato de imagem não suportado.'));
+      img.onload = () => {
+        const scale  = Math.min(1, 1000 / Math.max(img.width, img.height));
+        const canvas = document.createElement('canvas');
+        canvas.width  = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+        let url = canvas.toDataURL('image/webp', 0.8);
+        // Navegador sem webp: usa png (se tiver fundo transparente) ou jpeg
+        if (!url.startsWith('data:image/webp')) {
+          url = file.type === 'image/png' ? canvas.toDataURL('image/png') : canvas.toDataURL('image/jpeg', 0.8);
+        }
+        resolve(url);
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+document.getElementById('imageFileInput').addEventListener('change', async (e) => {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  const doc = document.getElementById('editorFrame').contentDocument;
+  if (!doc) return;
+
+  let dataUrl;
+  try { dataUrl = await compressImage(file); }
+  catch (err) { showToast(err.message); return; }
+
+  if (getEditorHtml().length + dataUrl.length > MAX_SITE_BYTES) {
+    showToast('O site já tem muitas fotos. Remova alguma antes de adicionar.', 5000);
+    return;
+  }
+
+  if (imageMode === 'replace' && selectedImg) {
+    selectedImg.src = dataUrl;
+    selectedImg.removeAttribute('srcset');   // senão o navegador mostra a foto antiga
+    showToast('Foto trocada! Clique em Salvar. ✓');
+    return;
+  }
+
+  // Foto nova: vai depois da foto selecionada, ou onde estava o cursor
+  const img = doc.createElement('img');
+  img.src = dataUrl;
+  img.alt = 'Imagem';
+  img.style.cssText = 'max-width:100%;height:auto;display:block;margin:12px auto;border-radius:10px;';
+  if (selectedImg) {
+    selectedImg.after(img);
+  } else if (lastRange && doc.body.contains(lastRange.startContainer)) {
+    lastRange.collapse(false);
+    lastRange.insertNode(img);
+  } else {
+    showToast('Clique primeiro no lugar do site onde quer a imagem.', 4000);
+    return;
+  }
+  selectImage(img);
+  img.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  showToast('Imagem adicionada! Clique em Salvar. ✓');
+});
+
+function removeSelectedImage() {
+  if (!selectedImg) return;
+  if (!confirm('Remover esta foto do site?')) return;
+  const img = selectedImg;
+  selectImage(null);
+  img.remove();
+  showToast('Foto removida. Clique em Salvar para guardar.');
 }
 
 // Cores em #hex usadas no CSS do site

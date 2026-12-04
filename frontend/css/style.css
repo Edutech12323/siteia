@@ -591,3 +591,9 @@ a { color: inherit; text-decoration: none; }
 .admin-select { background: #000; color: #fff; border: 1px solid #333; border-radius: 6px; padding: 5px 8px; }
 .admin-btn { padding: 6px 10px; font-size: 12px; margin: 2px 4px 2px 0; }
 .admin-h2 { font-size: 20px; font-weight: 800; margin-bottom: 14px; color: #fff; }
+
+/* ── IMAGENS NO EDITOR ── */
+.editor-images { grid-column: 1 / -1; }
+.image-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.image-actions button { padding: 8px 14px; font-size: 13px; }
+.image-actions button:disabled { opacity: .35; cursor: not-allowed; }

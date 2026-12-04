@@ -235,7 +235,7 @@ app.post('/webhook/stripe', express.raw({ type: 'application/json' }), async (re
 // ── Body parsing (depois do webhook) ─────────────────────────────────────
 // Rotas /sites recebem o HTML inteiro (com logo), então têm limite maior
 const jsonSmall = express.json({ limit: '10kb' });
-const jsonLarge = express.json({ limit: '4mb' });
+const jsonLarge = express.json({ limit: '8mb' }); // sites com fotos
 app.use((req, res, next) => (req.path.startsWith('/sites') || req.path.startsWith('/admin') ? jsonLarge : jsonSmall)(req, res, next));
 
 // ── Rate Limiting ─────────────────────────────────────────────────────────

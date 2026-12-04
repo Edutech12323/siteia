@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SiteGen — Crie seu site com IA</title>
-  <link rel="stylesheet" href="frontend/css/style.css?v=11" />
+  <link rel="stylesheet" href="frontend/css/style.css?v=12" />
 </head>
 <body>
 
@@ -137,6 +137,17 @@
         <div class="editor-box">
           <h4>✎ Textos</h4>
           <p class="editor-hint">Clique em qualquer texto do site abaixo e digite para trocar.</p>
+        </div>
+
+        <div class="editor-box editor-images">
+          <h4>🖼 Imagens</h4>
+          <div class="image-actions">
+            <button class="btn-primary" onclick="pickImage('add')">+ Adicionar imagem</button>
+            <button class="btn-outline" id="imgReplaceBtn" onclick="pickImage('replace')" disabled>Trocar foto</button>
+            <button class="btn-outline" id="imgRemoveBtn" onclick="removeSelectedImage()" disabled>Remover foto</button>
+          </div>
+          <p class="editor-hint" id="imageHint">Clique numa foto do site para trocar ou remover. Para adicionar, clique no lugar do site e aperte "Adicionar imagem".</p>
+          <input type="file" id="imageFileInput" accept="image/*" style="display:none" />
         </div>
 
         <div class="editor-box editor-publish">
@@ -347,7 +358,7 @@
   <!-- TOAST -->
   <div class="toast" id="toast"></div>
 
-  <script src="frontend/js/app.js?v=11"></script>
+  <script src="frontend/js/app.js?v=12"></script>
   <!--Start of Tawk.to Script-->
   <script type="text/javascript">
   var Tawk_API=Tawk_API||{}, Tawk_LoadStart=new Date();
