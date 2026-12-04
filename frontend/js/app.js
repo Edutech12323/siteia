@@ -29,6 +29,8 @@ function openModal(type) {
   document.getElementById('modalOverlay').classList.add('open');
   document.getElementById('modalLogin').style.display    = type === 'login'    ? '' : 'none';
   document.getElementById('modalRegister').style.display = type === 'register' ? '' : 'none';
+  document.getElementById('modalForgot').style.display   = type === 'forgot'   ? '' : 'none';
+  document.getElementById('modalReset').style.display    = type === 'reset'    ? '' : 'none';
   document.getElementById('modalMsg').style.display      = 'none';
 }
 function closeModal() {
@@ -80,6 +82,39 @@ async function handleRegister() {
     setUserPlan('free');
     showModalMsg('Conta criada! ✓', 'success');
     setTimeout(() => { closeModal(); updateAuthUI(); }, 1200);
+  } catch { showModalMsg('Erro ao conectar com o servidor.'); }
+}
+
+// ── Esqueci minha senha ────────────────────────
+async function handleForgot() {
+  const email = document.getElementById('forgotEmail').value.trim();
+  if (!email) { showModalMsg('Digite seu e-mail.'); return; }
+  const btn = document.getElementById('forgotBtn');
+  btn.disabled = true;
+  try {
+    const res  = await fetch(`${API_BASE}/auth/forgot`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }) });
+    const data = await res.json();
+    if (!res.ok) { showModalMsg(data.error || 'Erro ao enviar.'); return; }
+    showModalMsg(data.message + ' Olhe também a caixa de spam.', 'success');
+  } catch { showModalMsg('Erro ao conectar com o servidor.'); }
+  finally { btn.disabled = false; }
+}
+
+// Token do link do e-mail (guardado só na memória)
+let resetToken = null;
+
+async function handleReset() {
+  const p1 = document.getElementById('resetPassword').value;
+  const p2 = document.getElementById('resetPassword2').value;
+  if (p1.length < 8) { showModalMsg('Senha deve ter no mínimo 8 caracteres.'); return; }
+  if (p1 !== p2)     { showModalMsg('As senhas não são iguais.'); return; }
+  try {
+    const res  = await fetch(`${API_BASE}/auth/reset`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: resetToken, password: p1 }) });
+    const data = await res.json();
+    if (!res.ok) { showModalMsg(data.error || 'Erro ao trocar a senha.'); return; }
+    resetToken = null;
+    showToast(data.message, 4000);
+    openModal('login');
   } catch { showModalMsg('Erro ao conectar com o servidor.'); }
 }
 
@@ -527,6 +562,13 @@ if (params.get('sucesso')) {
   }
   window.history.replaceState({}, '', window.location.pathname);
 }
+// Veio do link do e-mail: abre a tela de senha nova e tira o token da URL
+if (params.get('reset')) {
+  resetToken = params.get('reset');
+  window.history.replaceState({}, '', window.location.pathname);
+  openModal('reset');
+}
+
 // Voltou do portal: busca o plano atualizado no servidor
 if (params.get('portal') && getToken()) {
   fetch(`${API_BASE}/me`, { headers: { 'Authorization': `Bearer ${getToken()}` } })

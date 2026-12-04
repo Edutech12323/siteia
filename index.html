@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SiteGen — Crie seu site com IA</title>
-  <link rel="stylesheet" href="frontend/css/style.css?v=5" />
+  <link rel="stylesheet" href="frontend/css/style.css?v=6" />
 </head>
 <body>
 
@@ -274,7 +274,30 @@
           <input type="password" id="loginPassword" placeholder="••••••••" />
         </div>
         <button class="btn-primary btn-full" onclick="handleLogin()">Entrar</button>
+        <p class="modal-switch"><a onclick="openModal('forgot')">Esqueci minha senha</a></p>
         <p class="modal-switch">Não tem conta? <a onclick="openModal('register')">Criar agora</a></p>
+      </div>
+      <div id="modalForgot" style="display:none">
+        <h2>Esqueci minha senha</h2>
+        <p class="modal-switch" style="text-align:left;margin:0 0 16px">Digite seu e-mail. Vamos mandar um link para criar uma senha nova.</p>
+        <div class="form-group">
+          <label>E-mail</label>
+          <input type="email" id="forgotEmail" placeholder="seu@email.com" />
+        </div>
+        <button class="btn-primary btn-full" id="forgotBtn" onclick="handleForgot()">Enviar link</button>
+        <p class="modal-switch"><a onclick="openModal('login')">Voltar para entrar</a></p>
+      </div>
+      <div id="modalReset" style="display:none">
+        <h2>Criar senha nova</h2>
+        <div class="form-group">
+          <label>Senha nova</label>
+          <input type="password" id="resetPassword" placeholder="Mínimo 8 caracteres" />
+        </div>
+        <div class="form-group">
+          <label>Repita a senha</label>
+          <input type="password" id="resetPassword2" placeholder="Mínimo 8 caracteres" />
+        </div>
+        <button class="btn-primary btn-full" onclick="handleReset()">Trocar senha</button>
       </div>
       <div id="modalRegister" style="display:none">
         <h2>Criar conta</h2>
@@ -300,7 +323,7 @@
   <!-- TOAST -->
   <div class="toast" id="toast"></div>
 
-  <script src="frontend/js/app.js?v=5"></script>
+  <script src="frontend/js/app.js?v=6"></script>
   <!--Start of Tawk.to Script-->
   <script type="text/javascript">
   var Tawk_API=Tawk_API||{}, Tawk_LoadStart=new Date();

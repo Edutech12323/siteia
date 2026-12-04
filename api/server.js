@@ -15,6 +15,7 @@ const validator   = require('validator');
 const { Pool }    = require('pg');
 const Stripe      = require('stripe');
 const multer      = require('multer');
+const crypto      = require('crypto');
 
 const app    = express();
 const PORT   = process.env.PORT || 3001;
@@ -52,6 +53,15 @@ async function initDB() {
   // Tabela antiga não tinha essas colunas
   await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS stripe_customer TEXT`);
   await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS generations INT NOT NULL DEFAULT 0`);
+  // Pedidos de troca de senha (guarda só o hash do token)
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS password_resets (
+      token_hash TEXT PRIMARY KEY,
+      user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      expires_at TIMESTAMPTZ NOT NULL,
+      used       BOOLEAN NOT NULL DEFAULT FALSE
+    )
+  `);
   // Sites salvos de cada usuário
   await pool.query(`
     CREATE TABLE IF NOT EXISTS sites (
@@ -293,6 +303,86 @@ app.post('/auth/login', authLimiter, async (req, res) => {
   } catch (err) {
     console.error('Login error:', err.message);
     res.status(500).json({ error: 'Erro ao fazer login.' });
+  }
+});
+
+// ── E-mail (Brevo) ────────────────────────────────────────────────────────
+async function sendEmail(to, subject, html) {
+  if (!process.env.BREVO_API_KEY || !process.env.MAIL_FROM) {
+    console.error('E-mail não configurado: faltam BREVO_API_KEY ou MAIL_FROM');
+    return false;
+  }
+  const r = await fetch('https://api.brevo.com/v3/smtp/email', {
+    method: 'POST',
+    headers: { 'api-key': process.env.BREVO_API_KEY, 'Content-Type': 'application/json', 'Accept': 'application/json' },
+    body: JSON.stringify({
+      sender: { name: 'SiteGen', email: process.env.MAIL_FROM },
+      to: [{ email: to }],
+      subject,
+      htmlContent: html,
+    }),
+  });
+  if (!r.ok) console.error('Brevo error:', r.status, (await r.text()).slice(0, 300));
+  return r.ok;
+}
+const hashToken = (t) => crypto.createHash('sha256').update(t).digest('hex');
+
+// ── POST /auth/forgot — manda o link de troca de senha ────────────────────
+app.post('/auth/forgot', authLimiter, async (req, res) => {
+  const { email } = req.body || {};
+  // Mesma resposta sempre: não revela se o e-mail tem conta
+  const ok = { message: 'Se esse e-mail tiver conta, enviamos um link para trocar a senha.' };
+  if (!email || typeof email !== 'string' || !validator.isEmail(email)) return res.json(ok);
+
+  try {
+    const user = (await pool.query('SELECT id, name, email FROM users WHERE email = $1',
+      [validator.normalizeEmail(email)])).rows[0];
+    if (!user) return res.json(ok);
+
+    const token = crypto.randomBytes(32).toString('hex');
+    await pool.query('DELETE FROM password_resets WHERE user_id = $1', [user.id]);
+    await pool.query(
+      `INSERT INTO password_resets (token_hash, user_id, expires_at) VALUES ($1, $2, NOW() + INTERVAL '30 minutes')`,
+      [hashToken(token), user.id]
+    );
+
+    const link = `https://edutech12323.github.io/siteia?reset=${token}`;
+    await sendEmail(user.email, 'Trocar sua senha do SiteGen', `
+      <div style="font-family:system-ui,sans-serif;max-width:480px;margin:auto;padding:24px">
+        <h2 style="margin:0 0 12px">Trocar senha</h2>
+        <p>Olá, ${user.name}. Clique no botão para criar uma senha nova:</p>
+        <p style="margin:24px 0"><a href="${link}" style="background:#000;color:#fff;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:700">Criar senha nova</a></p>
+        <p style="color:#666;font-size:13px">O link vale por 30 minutos. Se não foi você, ignore este e-mail.</p>
+      </div>`);
+    res.json(ok);
+  } catch (err) {
+    console.error('Forgot error:', err.message);
+    res.json(ok);
+  }
+});
+
+// ── POST /auth/reset — grava a senha nova ─────────────────────────────────
+app.post('/auth/reset', authLimiter, async (req, res) => {
+  const { token, password } = req.body || {};
+  if (!token || typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token))
+    return res.status(400).json({ error: 'Link inválido.' });
+  if (!password || typeof password !== 'string' || password.length < 8)
+    return res.status(400).json({ error: 'Senha deve ter no mínimo 8 caracteres.' });
+
+  try {
+    const row = (await pool.query(
+      'SELECT user_id FROM password_resets WHERE token_hash = $1 AND used = FALSE AND expires_at > NOW()',
+      [hashToken(token)]
+    )).rows[0];
+    if (!row) return res.status(400).json({ error: 'Link expirado ou já usado. Peça outro.' });
+
+    const hash = await bcrypt.hash(password, 12);
+    await pool.query('UPDATE users SET hash = $1 WHERE id = $2', [hash, row.user_id]);
+    await pool.query('DELETE FROM password_resets WHERE user_id = $1', [row.user_id]);
+    res.json({ message: 'Senha trocada! Agora é só entrar.' });
+  } catch (err) {
+    console.error('Reset error:', err.message);
+    res.status(500).json({ error: 'Erro ao trocar a senha.' });
   }
 });
 
