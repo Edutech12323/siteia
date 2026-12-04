@@ -258,11 +258,16 @@ function downloadCode() {
 const params = new URLSearchParams(window.location.search);
 if (params.get('sucesso')) {
   showToast('Pagamento confirmado! Bem-vindo ao Pro 🎉', 5000);
-  // Atualiza plano do usuário
-  if (getToken()) {
-    fetch(`${API_BASE}/me`, { headers: { 'Authorization': `Bearer ${getToken()}` } })
+  // Confirma o pagamento no servidor e atualiza o plano
+  const sessionId = params.get('session_id');
+  if (getToken() && sessionId) {
+    fetch(`${API_BASE}/checkout/confirm`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${getToken()}` },
+      body: JSON.stringify({ sessionId }),
+    })
       .then(r => r.json())
-      .then(d => { if (d.plan) { setUserPlan(d.plan); updateAuthUI(); } })
+      .then(d => { if (d.plan) { setUserPlan(d.plan); updateAuthUI(); } else if (d.error) showToast(d.error); })
       .catch(() => {});
   }
   window.history.replaceState({}, '', window.location.pathname);

@@ -241,7 +241,7 @@ app.post('/checkout', authRequired, async (req, res) => {
       payment_method_types: ['card'],
       line_items: [{ price: priceId, quantity: 1 }],
       mode: 'subscription',
-      success_url: `https://edutech12323.github.io/siteia?sucesso=1`,
+      success_url: `https://edutech12323.github.io/siteia?sucesso=1&session_id={CHECKOUT_SESSION_ID}`,
       cancel_url:  `https://edutech12323.github.io/siteia?cancelado=1`,
       metadata: { userId: user.id, plan },
     });
@@ -250,6 +250,26 @@ app.post('/checkout', authRequired, async (req, res) => {
   } catch (err) {
     console.error('Checkout error:', err.message);
     res.status(500).json({ error: 'Erro ao criar checkout.' });
+  }
+});
+
+// ── POST /checkout/confirm — confere o pagamento direto no Stripe ────────
+app.post('/checkout/confirm', authRequired, async (req, res) => {
+  const { sessionId } = req.body;
+  if (!sessionId || typeof sessionId !== 'string' || !sessionId.startsWith('cs_'))
+    return res.status(400).json({ error: 'Sessão inválida.' });
+  try {
+    const session = await stripe.checkout.sessions.retrieve(sessionId);
+    const plan    = session.metadata?.plan;
+    if (session.metadata?.userId !== req.user.id)
+      return res.status(403).json({ error: 'Sessão de outro usuário.' });
+    if (session.status !== 'complete' || !['pro', 'empresa'].includes(plan))
+      return res.status(402).json({ error: 'Pagamento não concluído.' });
+    await pool.query('UPDATE users SET plan = $1 WHERE id = $2', [plan, req.user.id]);
+    res.json({ plan });
+  } catch (err) {
+    console.error('Confirm error:', err.message);
+    res.status(500).json({ error: 'Erro ao confirmar pagamento.' });
   }
 });
 
@@ -282,8 +302,10 @@ app.post('/generate', generateLimiter, authOptional, upload.single('logo'), asyn
     logoBase64 = `data:${req.file.mimetype};base64,${req.file.buffer.toString('base64')}`;
   }
 
+  // A imagem NÃO vai para o Gemini (gastaria milhares de tokens).
+  // O Gemini usa um marcador e a API troca pela imagem depois.
   const logoInstrucao = logoBase64
-    ? `\n- O usuário forneceu uma logo. Inclua ela no site usando esta tag exatamente: <img src="${logoBase64}" alt="Logo" style="max-height:60px;object-fit:contain;">`
+    ? `\n- O usuário forneceu uma logo. Inclua ela no topo do site usando esta tag exatamente: <img src="__LOGO__" alt="Logo" style="max-height:60px;object-fit:contain;">`
     : '';
 
   const systemPrompt = `Você é um desenvolvedor web expert. Gere um site HTML completo, profissional e bonito.
@@ -326,6 +348,7 @@ REGRAS:
     const start = html.indexOf('<!DOCTYPE');
     const end   = html.lastIndexOf('</html>');
     if (start !== -1 && end !== -1) html = html.slice(start, end + 7);
+    if (logoBase64) html = html.split('__LOGO__').join(logoBase64);
 
     if (req.user) {
       await pool.query('UPDATE users SET generations = generations + 1 WHERE id = $1', [req.user.id])
