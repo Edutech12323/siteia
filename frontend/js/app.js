@@ -496,8 +496,10 @@ function loadIntoEditor(html) {
     selectImage(null);
     lastRange = null;
     // Clicar numa foto seleciona ela
+    selectProduct(null);
     doc.addEventListener('click', (e) => {
       selectImage(e.target && e.target.tagName === 'IMG' ? e.target : null);
+      selectProduct(e.target && e.target.closest ? e.target.closest('[data-sg-product]') : null);
     });
     // Guarda onde o cursor estava, para saber onde pôr a imagem nova
     const saveRange = () => {
@@ -622,6 +624,134 @@ document.getElementById('imageFileInput').addEventListener('change', async (e) =
   img.scrollIntoView({ behavior: 'smooth', block: 'center' });
   showToast('Imagem adicionada! Clique em Salvar. ✓');
 });
+
+// ═════════════════════════════════════════════
+//   PRODUTOS NO EDITOR
+// ═════════════════════════════════════════════
+let selectedProduct = null;
+
+// Foto padrão do produto (cinza com uma imagem), para trocar depois
+const PRODUCT_PLACEHOLDER = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="450" viewBox="0 0 600 450">' +
+  '<rect width="600" height="450" fill="#d4d4d4"/>' +
+  '<g fill="none" stroke="#8a8a8a" stroke-width="14" stroke-linejoin="round">' +
+  '<rect x="200" y="140" width="200" height="160" rx="16"/><path d="M215 285l60-60 45 45 30-30 35 45"/></g>' +
+  '<circle cx="355" cy="185" r="16" fill="#8a8a8a"/></svg>'
+);
+
+function selectProduct(card) {
+  selectedProduct = card || null;
+  document.getElementById('prodRemoveBtn').disabled = !selectedProduct;
+}
+
+// "29,90" ou "29.90" -> "R$ 29,90"
+function formatPrice(raw) {
+  const cleaned = String(raw || '').trim().replace(/[^\d,.]/g, '');
+  if (!cleaned) return null;
+  let normal = cleaned;
+  if (cleaned.includes(',')) normal = cleaned.replace(/\./g, '').replace(',', '.');
+  const value = Number(normal);
+  if (!Number.isFinite(value) || value < 0 || value > 10000000) return null;
+  return value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+}
+
+// Acha a seção de produtos do site, ou cria uma antes do rodapé
+function getProductsGrid(doc) {
+  let grid = doc.querySelector('[data-sg-products-grid]');
+  if (grid) return grid;
+
+  const section = doc.createElement('section');
+  section.setAttribute('data-sg-products', '');
+  section.style.cssText = 'padding:56px 20px;';
+  const title = doc.createElement('h2');
+  title.textContent = 'Produtos';
+  title.style.cssText = 'text-align:center;font-size:32px;margin:0 0 28px;';
+  grid = doc.createElement('div');
+  grid.setAttribute('data-sg-products-grid', '');
+  grid.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:20px;max-width:1100px;margin:0 auto;';
+  section.append(title, grid);
+
+  const footer = doc.querySelector('footer');
+  if (footer && footer.parentNode) footer.parentNode.insertBefore(section, footer);
+  else doc.body.appendChild(section);
+  return grid;
+}
+
+document.getElementById('prodPhoto').addEventListener('change', (e) => {
+  const f = e.target.files && e.target.files[0];
+  document.getElementById('prodPhotoLabel').textContent = f ? 'Foto escolhida ✓' : 'Foto (opcional)';
+});
+
+async function addProduct() {
+  const doc = document.getElementById('editorFrame').contentDocument;
+  if (!doc || !doc.body) return;
+  const name  = document.getElementById('prodName').value.trim();
+  const price = formatPrice(document.getElementById('prodPrice').value);
+  const desc  = document.getElementById('prodDesc').value.trim();
+  const file  = document.getElementById('prodPhoto').files[0];
+  if (!name)  { showToast('Escreva o nome do produto.'); return; }
+  if (!price) { showToast('Escreva um preço válido. Ex: 29,90'); return; }
+
+  const btn = document.getElementById('prodAddBtn');
+  btn.disabled = true;
+  try {
+    let photo = PRODUCT_PLACEHOLDER;
+    if (file) {
+      try { photo = await compressImage(file); }
+      catch (err) { showToast(err.message); return; }
+    }
+    if (getEditorHtml().length + photo.length > MAX_SITE_BYTES) {
+      showToast('O site já tem muitas fotos. Remova alguma antes de adicionar.', 5000);
+      return;
+    }
+
+    // Monta o card do produto (tudo como texto, nunca como HTML)
+    const card = doc.createElement('div');
+    card.setAttribute('data-sg-product', '');
+    card.style.cssText = 'border:1px solid rgba(127,127,127,.3);border-radius:14px;overflow:hidden;display:flex;flex-direction:column;';
+    const img = doc.createElement('img');
+    img.src = photo;
+    img.alt = name;
+    img.style.cssText = 'width:100%;aspect-ratio:4/3;object-fit:cover;display:block;';
+    const body = doc.createElement('div');
+    body.style.cssText = 'padding:16px;display:flex;flex-direction:column;gap:6px;';
+    const h3 = doc.createElement('h3');
+    h3.textContent = name;
+    h3.style.cssText = 'margin:0;font-size:18px;';
+    body.appendChild(h3);
+    if (desc) {
+      const p = doc.createElement('p');
+      p.textContent = desc;
+      p.style.cssText = 'margin:0;font-size:14px;opacity:.75;';
+      body.appendChild(p);
+    }
+    const priceEl = doc.createElement('strong');
+    priceEl.textContent = price;
+    priceEl.style.cssText = 'font-size:20px;margin-top:4px;';
+    body.appendChild(priceEl);
+    card.append(img, body);
+
+    getProductsGrid(doc).appendChild(card);
+    card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+
+    ['prodName', 'prodPrice', 'prodDesc', 'prodPhoto'].forEach(id => { document.getElementById(id).value = ''; });
+    document.getElementById('prodPhotoLabel').textContent = 'Foto (opcional)';
+    showToast(file ? 'Produto adicionado! Clique em Salvar. ✓' : 'Produto adicionado! Clique na foto cinza para trocar. ✓', 4500);
+  } finally { btn.disabled = false; }
+}
+
+function removeSelectedProduct() {
+  if (!selectedProduct) return;
+  if (!confirm('Remover este produto do site?')) return;
+  const card = selectedProduct;
+  const section = card.closest('[data-sg-products]');
+  selectProduct(null);
+  selectImage(null);
+  card.remove();
+  // Seção vazia sai junto
+  if (section && !section.querySelector('[data-sg-product]')) section.remove();
+  showToast('Produto removido. Clique em Salvar para guardar.');
+}
 
 function removeSelectedImage() {
   if (!selectedImg) return;

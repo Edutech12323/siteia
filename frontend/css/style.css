@@ -597,3 +597,22 @@ a { color: inherit; text-decoration: none; }
 .image-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 .image-actions button { padding: 8px 14px; font-size: 13px; }
 .image-actions button:disabled { opacity: .35; cursor: not-allowed; }
+
+/* ── PRODUTOS NO EDITOR ── */
+.editor-products { grid-column: 1 / -1; }
+.product-form { display: grid; grid-template-columns: 1.4fr .8fr 1.6fr auto auto; gap: 8px; }
+.product-form input {
+  min-width: 0;
+  background: #000;
+  border: 1px solid #222;
+  border-radius: 8px;
+  color: #fff;
+  padding: 10px 12px;
+  font-size: 13px;
+}
+.product-form input:focus { border-color: #555; outline: none; }
+.prod-photo-btn { display: flex; align-items: center; gap: 6px; padding: 8px 12px; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.product-form .btn-primary { padding: 8px 14px; font-size: 13px; white-space: nowrap; }
+@media (max-width: 900px) {
+  .product-form { grid-template-columns: 1fr 1fr; }
+}

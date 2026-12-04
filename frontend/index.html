@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SiteGen — Crie seu site com IA</title>
-  <link rel="stylesheet" href="css/style.css?v=12" />
+  <link rel="stylesheet" href="css/style.css?v=13" />
 </head>
 <body>
 
@@ -148,6 +148,24 @@
           </div>
           <p class="editor-hint" id="imageHint">Clique numa foto do site para trocar ou remover. Para adicionar, clique no lugar do site e aperte "Adicionar imagem".</p>
           <input type="file" id="imageFileInput" accept="image/*" style="display:none" />
+        </div>
+
+        <div class="editor-box editor-products">
+          <h4>🛒 Produtos</h4>
+          <div class="product-form">
+            <input id="prodName" maxlength="80" placeholder="Nome do produto" aria-label="Nome do produto" />
+            <input id="prodPrice" maxlength="12" inputmode="decimal" placeholder="Preço (ex: 29,90)" aria-label="Preço" />
+            <input id="prodDesc" maxlength="200" placeholder="Descrição (opcional)" aria-label="Descrição" />
+            <label class="btn-outline prod-photo-btn">
+              📷 <span id="prodPhotoLabel">Foto (opcional)</span>
+              <input type="file" id="prodPhoto" accept="image/*" style="display:none" />
+            </label>
+            <button class="btn-primary" id="prodAddBtn" onclick="addProduct()">+ Adicionar produto</button>
+          </div>
+          <div class="image-actions" style="margin-top:8px">
+            <button class="btn-outline" id="prodRemoveBtn" onclick="removeSelectedProduct()" disabled>Remover produto</button>
+          </div>
+          <p class="editor-hint" id="productHint">O produto entra na seção "Produtos" do site. Depois, clique no nome ou no preço para mudar. Para mudar a foto, clique nela e use "Trocar foto".</p>
         </div>
 
         <div class="editor-box editor-publish">
@@ -358,7 +376,7 @@
   <!-- TOAST -->
   <div class="toast" id="toast"></div>
 
-  <script src="js/app.js?v=12"></script>
+  <script src="js/app.js?v=13"></script>
   <!--Start of Tawk.to Script-->
   <script type="text/javascript">
   var Tawk_API=Tawk_API||{}, Tawk_LoadStart=new Date();
