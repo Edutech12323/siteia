@@ -402,6 +402,18 @@ async function loadMySites() {
       title.textContent = site.title;          // textContent: título nunca vira HTML
       const date = document.createElement('p');
       date.textContent = 'Editado em ' + new Date(site.updated_at).toLocaleString('pt-BR');
+      let live = null;
+      if (site.published && site.slug) {
+        live = document.createElement('p');
+        live.className = 'site-live';
+        live.append('🌐 No ar: ');
+        const a = document.createElement('a');
+        a.href = publicUrl(site.slug);
+        a.target = '_blank';
+        a.rel = 'noopener';
+        a.textContent = publicUrl(site.slug);
+        live.appendChild(a);
+      }
 
       const actions = document.createElement('div');
       actions.className = 'site-card-actions';
@@ -415,7 +427,9 @@ async function loadMySites() {
       delBtn.onclick = () => deleteSite(site.id, site.title);
       actions.append(editBtn, delBtn);
 
-      card.append(title, date, actions);
+      card.append(title, date);
+      if (live) card.appendChild(live);
+      card.appendChild(actions);
       grid.appendChild(card);
     });
   } catch { section.style.display = 'none'; }
@@ -446,6 +460,7 @@ async function openEditor(id) {
     if (!res.ok) { showToast(data.error || 'Erro ao abrir site.'); return; }
     editorSiteId = id;
     document.getElementById('editorTitle').value = data.title;
+    renderPublish(data.slug, data.published, data.title);
     document.getElementById('editorSection').style.display = '';
     loadIntoEditor(data.html);
     document.getElementById('editorSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -551,9 +566,80 @@ async function applyAiEdit() {
   }
 }
 
-async function saveEditor() {
+// ═════════════════════════════════════════════
+//   PUBLICAR
+// ═════════════════════════════════════════════
+function publicUrl(slug) { return `${API_BASE}/s/${slug}`; }
+
+// Sugere um nome de link a partir do título: "Padaria do Zé" -> "padaria-do-ze"
+function slugify(text) {
+  return (text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '');
+}
+
+function renderPublish(slug, published, title) {
+  document.getElementById('publishPrefix').textContent = `${API_BASE}/s/`;
+  const input  = document.getElementById('publishSlug');
+  const status = document.getElementById('publishStatus');
+  const pubBtn = document.getElementById('publishBtn');
+  const unBtn  = document.getElementById('unpublishBtn');
+  input.value = slug || slugify(title);
+  status.innerHTML = '';
+  if (published && slug) {
+    status.className = 'editor-hint publish-live';
+    status.append('🌐 No ar: ');
+    const a = document.createElement('a');
+    a.href = publicUrl(slug);
+    a.target = '_blank';
+    a.rel = 'noopener';
+    a.textContent = publicUrl(slug);
+    status.append(a, ' · Cada "Salvar" atualiza o site no ar.');
+    pubBtn.textContent = 'Trocar link';
+    unBtn.style.display = '';
+  } else {
+    status.className = 'editor-hint';
+    status.textContent = 'Use letras, números e hífen. Ex: padaria-do-ze';
+    pubBtn.textContent = 'Publicar';
+    unBtn.style.display = 'none';
+  }
+}
+
+async function publishSite() {
+  if (!editorSiteId) return;
+  const slug = slugify(document.getElementById('publishSlug').value);
+  if (slug.length < 3) { showToast('O nome do link precisa de pelo menos 3 letras.'); return; }
+  const btn = document.getElementById('publishBtn');
+  btn.disabled = true;
+  try {
+    // Salva antes, para publicar a versão que está na tela
+    const saved = await saveEditor(true);
+    if (!saved) return;
+    const res  = await fetch(`${API_BASE}/sites/${editorSiteId}/publish`, { method: 'POST', headers: authHeaders(true), body: JSON.stringify({ slug }) });
+    const data = await res.json();
+    if (!res.ok) { showToast(data.error || 'Erro ao publicar.', 5000); return; }
+    renderPublish(data.slug, true, '');
+    showToast('Site publicado! 🎉', 4000);
+    loadMySites();
+  } catch { showToast('Erro ao conectar com o servidor.'); }
+  finally { btn.disabled = false; }
+}
+
+async function unpublishSite() {
+  if (!editorSiteId) return;
+  if (!confirm('Tirar o site do ar? O link para de funcionar.')) return;
+  try {
+    const res  = await fetch(`${API_BASE}/sites/${editorSiteId}/unpublish`, { method: 'POST', headers: authHeaders() });
+    const data = await res.json();
+    if (!res.ok) { showToast(data.error || 'Erro ao despublicar.'); return; }
+    renderPublish(document.getElementById('publishSlug').value, false, '');
+    showToast('Site fora do ar.');
+    loadMySites();
+  } catch { showToast('Erro ao conectar com o servidor.'); }
+}
+
+async function saveEditor(quiet = false) {
   const html = getEditorHtml();
-  if (!html || !editorSiteId) return;
+  if (!html || !editorSiteId) return false;
   const btn = document.getElementById('editorSaveBtn');
   btn.disabled = true;
   try {
@@ -563,11 +649,13 @@ async function saveEditor() {
       body: JSON.stringify({ html, title: document.getElementById('editorTitle').value }),
     });
     const data = await res.json();
-    if (!res.ok) { showToast(data.error || 'Erro ao salvar.'); return; }
-    showToast('Site salvo! ✓');
+    if (!res.ok) { showToast(data.error || 'Erro ao salvar.'); return false; }
+    if (!quiet) showToast('Site salvo! ✓');
     loadMySites();
+    return true;
   } catch {
     showToast('Erro ao conectar com o servidor.');
+    return false;
   } finally { btn.disabled = false; }
 }
 

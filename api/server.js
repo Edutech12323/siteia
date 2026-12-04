@@ -85,6 +85,9 @@ async function initDB() {
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `);
+  // Publicação: link público /s/<slug>
+  await pool.query(`ALTER TABLE sites ADD COLUMN IF NOT EXISTS slug TEXT UNIQUE`);
+  await pool.query(`ALTER TABLE sites ADD COLUMN IF NOT EXISTS published BOOLEAN NOT NULL DEFAULT FALSE`);
   console.log('✦ Banco de dados pronto');
 }
 
@@ -626,7 +629,7 @@ app.get('/sites', authRequired, async (req, res) => {
   try {
     const user = await requirePaid(req, res); if (!user) return;
     const r = await pool.query(
-      'SELECT id, title, created_at, updated_at FROM sites WHERE user_id = $1 ORDER BY updated_at DESC',
+      'SELECT id, title, slug, published, created_at, updated_at FROM sites WHERE user_id = $1 ORDER BY updated_at DESC',
       [user.id]
     );
     const max = PLAN_FEATURES[user.plan].maxSites;
@@ -643,7 +646,7 @@ app.get('/sites/:id', authRequired, async (req, res) => {
   if (!id) return res.status(400).json({ error: 'Site inválido.' });
   try {
     const user = await requirePaid(req, res); if (!user) return;
-    const r = await pool.query('SELECT id, title, html FROM sites WHERE id = $1 AND user_id = $2', [id, user.id]);
+    const r = await pool.query('SELECT id, title, html, slug, published FROM sites WHERE id = $1 AND user_id = $2', [id, user.id]);
     if (!r.rows[0]) return res.status(404).json({ error: 'Site não encontrado.' });
     res.json(r.rows[0]);
   } catch (err) {
@@ -687,6 +690,75 @@ app.delete('/sites/:id', authRequired, async (req, res) => {
   } catch (err) {
     console.error('Delete site error:', err.message);
     res.status(500).json({ error: 'Erro ao excluir site.' });
+  }
+});
+
+// ── Publicar / despublicar ────────────────────────────────────────────────
+const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$/;
+const RESERVED_SLUGS = new Set(['admin', 'api', 'www', 'sitegen', 'siteia', 'suporte', 'login', 'teste']);
+
+app.post('/sites/:id/publish', authRequired, async (req, res) => {
+  const id = parseSiteId(req.params.id);
+  if (!id) return res.status(400).json({ error: 'Site inválido.' });
+  const slug = typeof req.body?.slug === 'string' ? req.body.slug.trim().toLowerCase() : '';
+  if (!SLUG_RE.test(slug) || slug.includes('--'))
+    return res.status(400).json({ error: 'Nome do link: 3 a 40 letras, números ou hífen. Ex: padaria-do-ze' });
+  if (RESERVED_SLUGS.has(slug)) return res.status(400).json({ error: 'Esse nome é reservado. Escolha outro.' });
+
+  try {
+    const user = await requirePaid(req, res); if (!user) return;
+    const taken = (await pool.query('SELECT id FROM sites WHERE slug = $1 AND id <> $2', [slug, id])).rows[0];
+    if (taken) return res.status(409).json({ error: 'Esse link já está em uso. Escolha outro.' });
+
+    const r = await pool.query(
+      'UPDATE sites SET slug = $1, published = TRUE WHERE id = $2 AND user_id = $3 RETURNING slug',
+      [slug, id, user.id]
+    );
+    if (!r.rows[0]) return res.status(404).json({ error: 'Site não encontrado.' });
+    res.json({ slug, published: true });
+  } catch (err) {
+    if (err.code === '23505') return res.status(409).json({ error: 'Esse link já está em uso. Escolha outro.' });
+    console.error('Publish error:', err.message);
+    res.status(500).json({ error: 'Erro ao publicar.' });
+  }
+});
+
+app.post('/sites/:id/unpublish', authRequired, async (req, res) => {
+  const id = parseSiteId(req.params.id);
+  if (!id) return res.status(400).json({ error: 'Site inválido.' });
+  try {
+    const user = await requirePaid(req, res); if (!user) return;
+    const r = await pool.query('UPDATE sites SET published = FALSE WHERE id = $1 AND user_id = $2 RETURNING id', [id, user.id]);
+    if (!r.rows[0]) return res.status(404).json({ error: 'Site não encontrado.' });
+    res.json({ published: false });
+  } catch (err) {
+    console.error('Unpublish error:', err.message);
+    res.status(500).json({ error: 'Erro ao despublicar.' });
+  }
+});
+
+// ── GET /s/:slug — site publicado (página pública) ────────────────────────
+const OFFLINE_PAGE = '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Site fora do ar</title></head><body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#000;color:#fff;font-family:system-ui,sans-serif;text-align:center"><div><h1 style="font-size:24px">Site fora do ar</h1><p style="color:#888">Este endereço não existe ou foi despublicado.</p></div></body></html>';
+
+app.get('/s/:slug', async (req, res) => {
+  // Sandbox: a página não roda scripts nem envia formulários (evita golpe e roubo de dados)
+  res.set('Content-Security-Policy',
+    "sandbox allow-popups allow-popups-to-escape-sandbox; default-src 'none'; img-src data: https:; style-src 'unsafe-inline' https:; font-src data: https:; media-src https:; frame-src https://www.google.com https://www.youtube.com");
+  res.set('Cache-Control', 'public, max-age=60');
+  res.type('html');
+
+  const slug = String(req.params.slug || '').toLowerCase();
+  if (!SLUG_RE.test(slug)) return res.status(404).send(OFFLINE_PAGE);
+  try {
+    const site = (await pool.query('SELECT user_id, html FROM sites WHERE slug = $1 AND published = TRUE', [slug])).rows[0];
+    if (!site) return res.status(404).send(OFFLINE_PAGE);
+    // Só fica no ar enquanto o dono tiver plano pago
+    const ctx = await getContext(site.user_id);
+    if (!ctx || !(PLAN_FEATURES[ctx.plan]?.maxSites > 0)) return res.status(404).send(OFFLINE_PAGE);
+    res.send(site.html);
+  } catch (err) {
+    console.error('Public site error:', err.message);
+    res.status(500).send(OFFLINE_PAGE);
   }
 });
 
