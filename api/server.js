@@ -49,6 +49,9 @@ async function initDB() {
       created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `);
+  // Tabela antiga não tinha essas colunas
+  await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS stripe_customer TEXT`);
+  await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS generations INT NOT NULL DEFAULT 0`);
   console.log('✦ Banco de dados pronto');
 }
 
