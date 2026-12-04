@@ -166,6 +166,18 @@ app.post('/webhook/stripe', express.raw({ type: 'application/json' }), async (re
     }
   }
 
+  // Troca de plano feita no portal (Pro <-> Empresa)
+  if (event.type === 'customer.subscription.updated') {
+    const sub     = event.data.object;
+    const priceId = sub.items?.data?.[0]?.price?.id;
+    const plan    = priceId === process.env.STRIPE_PRICE_EMPRESA ? 'empresa'
+                  : priceId === process.env.STRIPE_PRICE_PRO     ? 'pro' : null;
+    if (plan && ['active', 'trialing'].includes(sub.status)) {
+      await pool.query('UPDATE users SET plan = $1 WHERE stripe_customer = $2', [plan, sub.customer])
+        .catch(err => console.error('Webhook update error:', err.message));
+    }
+  }
+
   if (event.type === 'customer.subscription.deleted') {
     const sub      = event.data.object;
     const customer = sub.customer;
@@ -321,6 +333,24 @@ app.post('/checkout', authRequired, async (req, res) => {
   } catch (err) {
     console.error('Checkout error:', err.message);
     res.status(500).json({ error: 'Erro ao criar checkout.' });
+  }
+});
+
+// ── POST /billing-portal — cliente gerencia/cancela a assinatura ─────────
+app.post('/billing-portal', authRequired, async (req, res) => {
+  try {
+    const user = await getUser(req.user.id);
+    if (!user) return res.status(404).json({ error: 'Usuário não encontrado.' });
+    if (!user.stripe_customer)
+      return res.status(400).json({ error: 'Você ainda não tem uma assinatura.' });
+    const portal = await stripe.billingPortal.sessions.create({
+      customer:   user.stripe_customer,
+      return_url: 'https://edutech12323.github.io/siteia?portal=1',
+    });
+    res.json({ url: portal.url });
+  } catch (err) {
+    console.error('Portal error:', err.message);
+    res.status(500).json({ error: 'Erro ao abrir o portal de assinatura.' });
   }
 });
 

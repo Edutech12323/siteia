@@ -98,6 +98,17 @@ async function handleCheckout(plan) {
   } catch { showToast('Erro ao conectar com o servidor.'); }
 }
 
+// ── Portal de assinatura (cancelar / trocar plano / cartão) ──
+async function handlePortal() {
+  if (!getToken()) { openModal('login'); return; }
+  try {
+    const res  = await fetch(`${API_BASE}/billing-portal`, { method: 'POST', headers: { 'Authorization': `Bearer ${getToken()}` } });
+    const data = await res.json();
+    if (!res.ok) { showToast(data.error || 'Erro ao abrir assinatura.'); return; }
+    window.location.href = data.url;
+  } catch { showToast('Erro ao conectar com o servidor.'); }
+}
+
 // ── Auth UI update ─────────────────────────────
 function updateAuthUI() {
   const token = getToken();
@@ -125,6 +136,15 @@ function updateAuthUI() {
         loadMySites().then(() => document.getElementById('meusSites').scrollIntoView({ behavior: 'smooth' }));
       };
       links.appendChild(sitesBtn);
+    }
+
+    // Botão Assinatura (só planos pagos) — abre o portal do Stripe
+    if (plan !== 'free') {
+      const subBtn = document.createElement('button');
+      subBtn.className = 'btn-outline auth-btn';
+      subBtn.textContent = 'Assinatura';
+      subBtn.onclick = handlePortal;
+      links.appendChild(subBtn);
     }
 
     // Botão upgrade (só free)
@@ -505,6 +525,14 @@ if (params.get('sucesso')) {
       .then(d => { if (d.plan) { setUserPlan(d.plan); updateAuthUI(); } else if (d.error) showToast(d.error); })
       .catch(() => {});
   }
+  window.history.replaceState({}, '', window.location.pathname);
+}
+// Voltou do portal: busca o plano atualizado no servidor
+if (params.get('portal') && getToken()) {
+  fetch(`${API_BASE}/me`, { headers: { 'Authorization': `Bearer ${getToken()}` } })
+    .then(r => r.json())
+    .then(d => { if (d.plan) { setUserPlan(d.plan); updateAuthUI(); loadMySites(); } })
+    .catch(() => {});
   window.history.replaceState({}, '', window.location.pathname);
 }
 if (params.get('cancelado')) {
