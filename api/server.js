@@ -26,7 +26,12 @@ app.use(helmet({
 
 // ── CORS ──────────────────────────────────────────────────────────────────
 app.use(cors({
-  origin: ['http://localhost:5500', 'http://127.0.0.1:5500', 'null'], // Live Server + file://
+  origin: [
+    'http://localhost:5500',
+    'http://127.0.0.1:5500',
+    'https://edutech12323.github.io',
+    'null',
+  ],
   methods: ['GET', 'POST'],
   allowedHeaders: ['Content-Type', 'Authorization'],
 }));
