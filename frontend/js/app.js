@@ -105,7 +105,7 @@ function updateAuthUI() {
   if (!links) return;
 
   // Remove botões antigos de auth
-  links.querySelectorAll('.auth-btn').forEach(b => b.remove());
+  links.querySelectorAll('button, .plan-badge').forEach(b => b.remove());
 
   if (token) {
     // Badge do plano
