@@ -33,7 +33,7 @@
   <!-- HERO -->
   <section class="hero">
     <div class="hero-inner">
-      <div class="hero-badge">✦ Powered by GPT-4o</div>
+      <div class="hero-badge">✦ Powered by IA</div>
       <h1>Descreva sua empresa.<br><span>A IA cria seu site.</span></h1>
       <p class="hero-sub">
         Sem designer. Sem código. Só escreva o que você faz<br>
@@ -45,6 +45,10 @@
           placeholder="Ex: Clínica odontológica moderna em São Paulo, especializada em estética dental. Queremos transmitir confiança e ter formulário de agendamento..."
           rows="3"
         ></textarea>
+        <div id="logoSection" style="display:none">
+          <label style="font-size:13px;color:#666;display:block;margin-bottom:6px;">Logo da empresa (opcional)</label>
+          <input type="file" id="logoInput" accept="image/*" style="font-size:13px;color:#aaa;width:100%;" />
+        </div>
         <button class="btn-primary btn-lg" id="heroGenBtn" onclick="handleHeroGenerate()">
           <span id="heroGenLabel">Gerar meu site →</span>
           <span id="heroGenLoader" class="loader" style="display:none"></span>
@@ -61,7 +65,8 @@
         <h2>Seu site foi gerado ✦</h2>
         <div class="result-actions">
           <button class="btn-outline" onclick="copyCode()">Copiar HTML</button>
-          <button class="btn-primary" onclick="downloadCode()">Baixar site</button>
+          <button class="btn-primary" id="downloadBtn" onclick="downloadCode()">Baixar site</button>
+          <button class="btn-primary" id="upgradeResultBtn" onclick="handleCheckout('pro')" style="display:none;background:#000;border-color:#fff;">⚡ Upgrade para baixar</button>
         </div>
       </div>
       <div class="result-tabs">
@@ -150,10 +155,10 @@
           <div class="price">R$ 0</div>
           <p class="price-desc">Para experimentar</p>
           <ul>
-            <li>✓ 3 gerações por mês</li>
-            <li>✓ Download do HTML</li>
+            <li>✓ 1 geração</li>
             <li>✓ Preview instantâneo</li>
-            <li>✗ Publicação direta</li>
+            <li>✗ Download do site</li>
+            <li>✗ Logo da empresa</li>
             <li>✗ Domínio personalizado</li>
           </ul>
           <button class="btn-outline btn-full" onclick="openModal('register')">Começar grátis</button>
@@ -165,12 +170,12 @@
           <p class="price-desc">Para profissionais</p>
           <ul>
             <li>✓ Gerações ilimitadas</li>
-            <li>✓ Publicação com 1 clique</li>
-            <li>✓ Domínio personalizado</li>
+            <li>✓ Adicionar logo da empresa</li>
+            <li>✓ Download do site</li>
             <li>✓ Edição de código</li>
             <li>✓ Suporte prioritário</li>
           </ul>
-          <button class="btn-primary btn-full" onclick="openModal('register')">Assinar Pro</button>
+          <button class="btn-primary btn-full" onclick="handleCheckout('pro')">Assinar Pro</button>
         </div>
         <div class="pricing-card">
           <h3>Empresa</h3>
@@ -183,7 +188,7 @@
             <li>✓ White-label</li>
             <li>✓ SLA garantido</li>
           </ul>
-          <button class="btn-outline btn-full" onclick="openModal('register')">Falar com vendas</button>
+          <button class="btn-outline btn-full" onclick="handleCheckout('empresa')">Assinar Empresa</button>
         </div>
       </div>
     </div>
