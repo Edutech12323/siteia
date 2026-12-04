@@ -43,11 +43,12 @@ app.use(express.json({ limit: '10kb' })); // limita tamanho do body
 
 // Limite geral
 const globalLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutos
+  windowMs: 15 * 60 * 1000,
   max: 100,
   message: { error: 'Muitas requisições. Tente novamente em 15 minutos.' },
   standardHeaders: true,
   legacyHeaders: false,
+  validate: { xForwardedForHeader: false },
 });
 
 // Limite para auth (proteção contra brute force)
@@ -57,15 +58,17 @@ const authLimiter = rateLimit({
   message: { error: 'Muitas tentativas de login. Tente novamente em 15 minutos.' },
   standardHeaders: true,
   legacyHeaders: false,
+  validate: { xForwardedForHeader: false },
 });
 
 // Limite para geração (caro em tokens)
 const generateLimiter = rateLimit({
-  windowMs: 60 * 60 * 1000, // 1 hora
-  max: 10, // 10 gerações por hora por IP (anônimo)
+  windowMs: 60 * 60 * 1000,
+  max: 10,
   message: { error: 'Limite de gerações atingido. Tente novamente em 1 hora.' },
   standardHeaders: true,
   legacyHeaders: false,
+  validate: { xForwardedForHeader: false },
 });
 
 app.use(globalLimiter);
@@ -230,7 +233,7 @@ REGRAS:
 
   try {
     // ── Gemini API (REST direto — sem dependência extra) ──────────────────
-    const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${process.env.GEMINI_API_KEY}`;
+    const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${process.env.GEMINI_API_KEY}`;
 
     const geminiBody = {
       system_instruction: { parts: [{ text: systemPrompt }] },
