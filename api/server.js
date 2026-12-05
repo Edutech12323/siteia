@@ -958,6 +958,45 @@ app.post('/admin/users/:id', ...admin, async (req, res) => {
   }
 });
 
+// ── Excluir conta (sites, convites e pedidos de senha saem junto) ──
+app.delete('/admin/users/:id', ...admin, async (req, res) => {
+  const id = String(req.params.id);
+  try {
+    const u = await getUser(id);
+    if (!u) return res.status(404).json({ error: 'Usuário não encontrado.' });
+    if (u.id === req.admin.id || isAdminEmail(u.email))
+      return res.status(400).json({ error: 'Não dá para excluir uma conta de admin.' });
+
+    // Para a cobrança antes de apagar, senão o cliente continua pagando
+    let canceled = 0;
+    if (u.stripe_customer) {
+      try {
+        const subs = await stripe.subscriptions.list({ customer: u.stripe_customer, status: 'all', limit: 20 });
+        for (const s of subs.data) {
+          if (['active', 'trialing', 'past_due', 'unpaid', 'incomplete'].includes(s.status)) {
+            await stripe.subscriptions.cancel(s.id);
+            canceled++;
+          }
+        }
+      } catch (err) {
+        // Cliente do modo teste não existe no modo real: pode seguir
+        if (err?.code !== 'resource_missing') {
+          console.error('Admin delete stripe error:', err.message);
+          return res.status(502).json({ error: 'Não deu para cancelar a assinatura no Stripe. Nada foi apagado.' });
+        }
+      }
+    }
+
+    // Membros da equipe dessa conta voltam a ser contas normais (ON DELETE SET NULL)
+    await pool.query('DELETE FROM users WHERE id = $1', [id]);
+    logAdmin(req, `EXCLUIU conta ${u.email} (assinaturas canceladas: ${canceled})`);
+    res.json({ ok: true, canceled });
+  } catch (err) {
+    console.error('Admin delete user error:', err.message);
+    res.status(500).json({ error: 'Erro ao excluir a conta.' });
+  }
+});
+
 // ── Sites de um usuário ──
 app.get('/admin/users/:id/sites', ...admin, async (req, res) => {
   try {

@@ -97,7 +97,9 @@ function userRow(u) {
   sitesBtn.onclick = () => loadUserSites(u);
   const resetBtn = el('button', 'btn-outline admin-btn', 'Zerar gerações');
   resetBtn.onclick = () => resetGenerations(u, tr);
-  actions.append(sitesBtn, resetBtn);
+  const delBtn = el('button', 'btn-outline admin-btn admin-danger', 'Excluir conta');
+  delBtn.onclick = () => deleteUser(u, tr);
+  actions.append(sitesBtn, resetBtn, delBtn);
 
   tr.append(name, el('td', '', u.email), planTd, el('td', 'gen-cell', u.generations), el('td', '', u.sites), actions);
   return tr;
@@ -124,6 +126,26 @@ async function resetGenerations(u, tr) {
     tr.querySelector('.gen-cell').textContent = data.user.generations;
     showToast('Gerações zeradas. ✓');
   } catch (e) { showToast(e.message); }
+}
+
+async function deleteUser(u, tr) {
+  const typed = prompt(
+    `EXCLUIR a conta ${u.email}?\n\n` +
+    `Isso apaga a conta e os ${u.sites} site(s) dela, e cancela a assinatura no Stripe.\n` +
+    `NÃO dá para desfazer.\n\nPara confirmar, digite o e-mail da conta:`
+  );
+  if (typed === null) return;
+  if (typed.trim().toLowerCase() !== String(u.email).toLowerCase()) { showToast('E-mail não confere. Nada foi apagado.'); return; }
+  try {
+    const data = await api(`/admin/users/${encodeURIComponent(u.id)}`, { method: 'DELETE' });
+    tr.remove();
+    if (currentUser && currentUser.id === u.id) {
+      document.getElementById('adminSitesBox').style.display = 'none';
+      closeAdminEditor();
+    }
+    showToast(data.canceled ? `Conta excluída e ${data.canceled} assinatura(s) cancelada(s). ✓` : 'Conta excluída. ✓', 5000);
+    loadStats();
+  } catch (e) { showToast(e.message, 5000); }
 }
 
 // ── Sites do cliente ──
