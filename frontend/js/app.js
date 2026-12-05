@@ -2,7 +2,7 @@
    SITEGEN — Frontend JS v2 (Stripe + Logo)
    ============================================= */
 
-const API_BASE = 'https://siteia-production-6a07e278.up.railway.app';
+const API_BASE = 'https://sitegen.up.railway.app';
 
 // ── Token helpers ──────────────────────────────
 function getToken() { return localStorage.getItem('sg_token'); }
@@ -854,7 +854,7 @@ async function applyAiEdit() {
 // ═════════════════════════════════════════════
 //   PUBLICAR
 // ═════════════════════════════════════════════
-function publicUrl(slug) { return `${API_BASE}/s/${slug}`; }
+function publicUrl(slug) { return `${API_BASE}/${slug}`; }
 
 // Sugere um nome de link a partir do título: "Padaria do Zé" -> "padaria-do-ze"
 function slugify(text) {
@@ -863,7 +863,7 @@ function slugify(text) {
 }
 
 function renderPublish(slug, published, title) {
-  document.getElementById('publishPrefix').textContent = `${API_BASE}/s/`;
+  document.getElementById('publishPrefix').textContent = `${API_BASE}/`;
   const input  = document.getElementById('publishSlug');
   const status = document.getElementById('publishStatus');
   const pubBtn = document.getElementById('publishBtn');

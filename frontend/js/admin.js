@@ -2,7 +2,7 @@
    SITEGEN — Painel admin
    ============================================= */
 
-const API_BASE = 'https://siteia-production-6a07e278.up.railway.app';
+const API_BASE = 'https://sitegen.up.railway.app';
 const PLAN_NAMES = { free: 'Free', pro: 'Pro', empresa: 'Empresa' };
 
 const token = localStorage.getItem('sg_token');
@@ -144,8 +144,8 @@ async function loadUserSites(u) {
       if (s.slug) {
         const live = el('p', s.published ? 'site-live' : '');
         live.append(s.published ? '🌐 No ar: ' : '⏸ Fora do ar: ');
-        const a = el('a', '', `${API_BASE}/s/${s.slug}`);
-        a.href = `${API_BASE}/s/${s.slug}`;
+        const a = el('a', '', `${API_BASE}/${s.slug}`);
+        a.href = `${API_BASE}/${s.slug}`;
         a.target = '_blank';
         a.rel = 'noopener';
         live.appendChild(a);

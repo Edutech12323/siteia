@@ -709,7 +709,12 @@ app.delete('/sites/:id', authRequired, async (req, res) => {
 
 // ── Publicar / despublicar ────────────────────────────────────────────────
 const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$/;
-const RESERVED_SLUGS = new Set(['admin', 'api', 'www', 'sitegen', 'siteia', 'suporte', 'login', 'teste']);
+// Nomes que são rotas da API (ou podem virar) não podem ser link de site
+const RESERVED_SLUGS = new Set([
+  'admin', 'api', 'www', 'sitegen', 'siteia', 'suporte', 'login', 'teste',
+  'health', 'me', 'plans', 'sites', 'team', 'auth', 'checkout', 'webhook',
+  'billing-portal', 'generate', 'favicon', 'robots', 'static', 'assets',
+]);
 
 app.post('/sites/:id/publish', authRequired, async (req, res) => {
   const id = parseSiteId(req.params.id);
@@ -754,7 +759,10 @@ app.post('/sites/:id/unpublish', authRequired, async (req, res) => {
 // ── GET /s/:slug — site publicado (página pública) ────────────────────────
 const OFFLINE_PAGE = '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Site fora do ar</title></head><body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#000;color:#fff;font-family:system-ui,sans-serif;text-align:center"><div><h1 style="font-size:24px">Site fora do ar</h1><p style="color:#888">Este endereço não existe ou foi despublicado.</p></div></body></html>';
 
-app.get('/s/:slug', async (req, res) => {
+// Link antigo (/s/nome) continua funcionando; o novo é só /nome (registrado no fim)
+app.get('/s/:slug', servePublicSite);
+
+async function servePublicSite(req, res) {
   // Sandbox: a página não roda scripts nem envia formulários (evita golpe e roubo de dados)
   res.set('Content-Security-Policy',
     "sandbox allow-popups allow-popups-to-escape-sandbox; default-src 'none'; img-src data: https:; style-src 'unsafe-inline' https:; font-src data: https:; media-src https:; frame-src https://www.google.com https://www.youtube.com");
@@ -774,7 +782,7 @@ app.get('/s/:slug', async (req, res) => {
     console.error('Public site error:', err.message);
     res.status(500).send(OFFLINE_PAGE);
   }
-});
+}
 
 // ── POST /sites/:id/ai — edita o site com a IA ────────────────────────────
 app.post('/sites/:id/ai', generateLimiter, authRequired, async (req, res) => {
@@ -1121,6 +1129,9 @@ app.get('/plans', (req, res) => {
     empresa: { name: 'Empresa', price: 199, generations: -1, logo: true,  download: true,  sites: -1, branding: false },
   });
 });
+
+// ── GET /:slug — link curto do site publicado (depois de todas as rotas) ──
+app.get('/:slug', servePublicSite);
 
 // ── 404 ───────────────────────────────────────────────────────────────────
 app.use((req, res) => res.status(404).json({ error: 'Rota não encontrada.' }));
