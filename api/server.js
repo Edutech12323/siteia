@@ -958,6 +958,38 @@ app.post('/admin/users/:id', ...admin, async (req, res) => {
   }
 });
 
+// ── Backup: baixa todas as tabelas num arquivo JSON ──
+const backupLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000, max: 10,
+  message: { error: 'Muitos backups seguidos. Espere um pouco.' },
+  standardHeaders: true, legacyHeaders: false,
+});
+app.get('/admin/backup', backupLimiter, authRequired, requireAdmin, async (req, res) => {
+  try {
+    const [users, sites, invites] = await Promise.all([
+      pool.query('SELECT * FROM users ORDER BY created_at'),
+      pool.query('SELECT * FROM sites ORDER BY id'),
+      pool.query('SELECT * FROM team_invites'),
+    ]);
+    const backup = {
+      app: 'SiteGen',
+      version: 1,
+      created_at: new Date().toISOString(),
+      counts: { users: users.rowCount, sites: sites.rowCount, team_invites: invites.rowCount },
+      tables: { users: users.rows, sites: sites.rows, team_invites: invites.rows },
+    };
+    const day = new Date().toISOString().slice(0, 10);
+    res.set('Content-Type', 'application/json; charset=utf-8');
+    res.set('Content-Disposition', `attachment; filename="sitegen-backup-${day}.json"`);
+    res.set('Cache-Control', 'no-store');
+    logAdmin(req, `baixou backup (${users.rowCount} usuários, ${sites.rowCount} sites)`);
+    res.send(JSON.stringify(backup));
+  } catch (err) {
+    console.error('Backup error:', err.message);
+    res.status(500).json({ error: 'Erro ao gerar o backup.' });
+  }
+});
+
 // ── Excluir conta (sites, convites e pedidos de senha saem junto) ──
 app.delete('/admin/users/:id', ...admin, async (req, res) => {
   const id = String(req.params.id);

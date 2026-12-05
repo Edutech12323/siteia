@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="robots" content="noindex, nofollow" />
   <title>Admin — SiteGen</title>
-  <link rel="stylesheet" href="frontend/css/style.css?v=23" />
+  <link rel="stylesheet" href="frontend/css/style.css?v=24" />
 </head>
 <body>
   <nav class="nav">
@@ -27,6 +27,15 @@
     <div id="adminApp" style="display:none">
       <!-- NÚMEROS -->
       <div class="admin-stats" id="adminStats"></div>
+
+      <!-- BACKUP -->
+      <div class="editor-box admin-backup" style="margin-top:16px">
+        <div>
+          <h4>💾 Backup dos dados</h4>
+          <p class="editor-hint" id="backupLast">Baixe uma cópia de tudo uma vez por semana.</p>
+        </div>
+        <button class="btn-primary" id="backupBtn" onclick="downloadBackup()">Baixar backup</button>
+      </div>
 
       <!-- BUSCA -->
       <div class="editor-box" style="margin-top:16px">
@@ -92,6 +101,6 @@
   </div>
 
   <div class="toast" id="toast"></div>
-  <script src="frontend/js/admin.js?v=23"></script>
+  <script src="frontend/js/admin.js?v=24"></script>
 </body>
 </html>

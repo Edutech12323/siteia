@@ -836,3 +836,7 @@ a { color: inherit; text-decoration: none; }
   .nav { padding-top: env(safe-area-inset-top); }
   body { padding-bottom: env(safe-area-inset-bottom); }
 }
+
+/* ── BACKUP NO PAINEL ── */
+.admin-backup { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.admin-backup h4 { margin-bottom: 4px; }

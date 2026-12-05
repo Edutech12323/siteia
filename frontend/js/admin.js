@@ -267,6 +267,49 @@ async function saveAdminSite() {
   finally { btn.disabled = false; }
 }
 
+// ── Backup ──
+function showLastBackup() {
+  const box  = document.getElementById('backupLast');
+  const last = localStorage.getItem('sg_last_backup');
+  if (!last) {
+    box.textContent = '⚠ Você ainda não baixou nenhum backup neste computador.';
+    box.style.color = '#f87171';
+    return;
+  }
+  const days = Math.floor((Date.now() - Number(last)) / 86400000);
+  box.textContent = `Último backup: ${new Date(Number(last)).toLocaleString('pt-BR')}` + (days >= 7 ? ` · ⚠ já faz ${days} dias` : '');
+  box.style.color = days >= 7 ? '#f87171' : '';
+}
+
+async function downloadBackup() {
+  const btn = document.getElementById('backupBtn');
+  btn.disabled = true;
+  btn.textContent = 'Gerando...';
+  try {
+    const res = await fetch(`${API_BASE}/admin/backup`, { headers: { 'Authorization': `Bearer ${token}` } });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.error || 'Erro ao gerar o backup.');
+    }
+    const blob = await res.blob();
+    const name = (res.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/)?.[1]
+      || `sitegen-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    localStorage.setItem('sg_last_backup', String(Date.now()));
+    showLastBackup();
+    showToast(`Backup baixado (${(blob.size / 1024 / 1024).toFixed(1)} MB). Guarde num lugar seguro. ✓`, 5000);
+  } catch (e) {
+    showToast(e.message, 5000);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Baixar backup';
+  }
+}
+
 // ── Início ──
 document.getElementById('adminSearch').addEventListener('keydown', e => { if (e.key === 'Enter') searchUsers(); });
 
@@ -275,6 +318,7 @@ document.getElementById('adminSearch').addEventListener('keydown', e => { if (e.
   try {
     await loadStats();
     document.getElementById('adminApp').style.display = '';
+    showLastBackup();
     searchUsers();
   } catch { deny(); }
 })();
