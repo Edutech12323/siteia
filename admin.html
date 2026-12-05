@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="robots" content="noindex, nofollow" />
   <title>Admin — SiteGen</title>
-  <link rel="stylesheet" href="frontend/css/style.css?v=21" />
+  <link rel="stylesheet" href="frontend/css/style.css?v=22" />
 </head>
 <body>
   <nav class="nav">
@@ -68,7 +68,30 @@
     </div>
   </main>
 
+  <!-- POPUP: confirmar exclusão -->
+  <div class="modal-overlay" id="confirmOverlay">
+    <div class="modal confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmText">
+      <div class="confirm-icon">⚠️</div>
+      <h2 id="confirmTitle">Tem certeza que deseja remover?</h2>
+      <p class="confirm-text" id="confirmText"></p>
+      <ul class="confirm-list">
+        <li>A conta e os <strong id="confirmSites">0</strong> site(s) dela serão apagados</li>
+        <li>O site publicado sai do ar</li>
+        <li>A assinatura no Stripe é cancelada</li>
+      </ul>
+      <p class="confirm-warn">Isso <strong>não</strong> pode ser desfeito.</p>
+      <div class="form-group">
+        <label for="confirmEmail">Para confirmar, digite o e-mail da conta:</label>
+        <input type="email" id="confirmEmail" autocomplete="off" />
+      </div>
+      <div class="confirm-actions">
+        <button class="btn-outline" id="confirmCancel">Cancelar</button>
+        <button class="btn-primary confirm-danger" id="confirmOk" disabled>Sim, remover conta</button>
+      </div>
+    </div>
+  </div>
+
   <div class="toast" id="toast"></div>
-  <script src="frontend/js/admin.js?v=21"></script>
+  <script src="frontend/js/admin.js?v=22"></script>
 </body>
 </html>

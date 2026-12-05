@@ -128,14 +128,45 @@ async function resetGenerations(u, tr) {
   } catch (e) { showToast(e.message); }
 }
 
+// Popup "Tem certeza?" — só libera o botão quando o e-mail digitado confere
+function confirmDelete(u) {
+  return new Promise((resolve) => {
+    const overlay = document.getElementById('confirmOverlay');
+    const input   = document.getElementById('confirmEmail');
+    const ok      = document.getElementById('confirmOk');
+    const cancel  = document.getElementById('confirmCancel');
+    const target  = String(u.email).toLowerCase();
+
+    document.getElementById('confirmText').textContent  = `Você vai remover a conta de ${u.name} (${u.email}).`;
+    document.getElementById('confirmSites').textContent = u.sites;
+    input.value = '';
+    input.placeholder = u.email;
+    ok.disabled = true;
+
+    const done = (answer) => {
+      overlay.classList.remove('open');
+      input.oninput = ok.onclick = cancel.onclick = overlay.onclick = null;
+      document.removeEventListener('keydown', onKey);
+      resolve(answer);
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') done(false);
+      if (e.key === 'Enter' && !ok.disabled) done(true);
+    };
+
+    input.oninput  = () => { ok.disabled = input.value.trim().toLowerCase() !== target; };
+    ok.onclick     = () => done(true);
+    cancel.onclick = () => done(false);
+    overlay.onclick = (e) => { if (e.target === overlay) done(false); };   // clicar fora = cancelar
+    document.addEventListener('keydown', onKey);
+
+    overlay.classList.add('open');
+    setTimeout(() => input.focus(), 50);
+  });
+}
+
 async function deleteUser(u, tr) {
-  const typed = prompt(
-    `EXCLUIR a conta ${u.email}?\n\n` +
-    `Isso apaga a conta e os ${u.sites} site(s) dela, e cancela a assinatura no Stripe.\n` +
-    `NÃO dá para desfazer.\n\nPara confirmar, digite o e-mail da conta:`
-  );
-  if (typed === null) return;
-  if (typed.trim().toLowerCase() !== String(u.email).toLowerCase()) { showToast('E-mail não confere. Nada foi apagado.'); return; }
+  if (!(await confirmDelete(u))) return;
   try {
     const data = await api(`/admin/users/${encodeURIComponent(u.id)}`, { method: 'DELETE' });
     tr.remove();
