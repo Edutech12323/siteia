@@ -13,6 +13,14 @@ function setUserPlan(p) { localStorage.setItem('sg_plan', p); }
 function getUserRole() { return localStorage.getItem('sg_role') || ''; }
 function setUserRole(r) { r ? localStorage.setItem('sg_role', r) : localStorage.removeItem('sg_role'); }
 
+// Nome para o "Olá". O servidor guarda o nome com &amp; etc., então desfaz aqui
+function decodeName(s) {
+  const map = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#x27;': "'", '&#x2F;': '/', '&#96;': '`' };
+  return String(s || '').replace(/&(amp|lt|gt|quot|#x27|#x2F|#96);/g, m => map[m]);
+}
+function getUserName() { return localStorage.getItem('sg_name') || ''; }
+function setUserName(n) { n ? localStorage.setItem('sg_name', decodeName(n)) : localStorage.removeItem('sg_name'); }
+
 // Busca plano e papel (admin/membro) atualizados no servidor
 async function refreshMe() {
   if (!getToken()) return;
@@ -21,7 +29,7 @@ async function refreshMe() {
     if (res.status === 401) { clearToken(); updateAuthUI(); return; }
     const d = await res.json();
     if (d.plan) {
-      setUserPlan(d.plan); setUserRole(d.role);
+      setUserPlan(d.plan); setUserRole(d.role); setUserName(d.name);
       d.isAdmin ? localStorage.setItem('sg_admin', '1') : localStorage.removeItem('sg_admin');
       updateAuthUI(); loadMySites();
     }
@@ -78,6 +86,7 @@ async function handleLogin() {
     setToken(data.token);
     setUserPlan(data.user.plan);
     setUserRole(data.user.role);
+    setUserName(data.user.name);
     refreshMe();
     closeModal();
     showToast('Login realizado! ✓');
@@ -101,6 +110,7 @@ async function handleRegister() {
     setToken(data.token);
     setUserPlan('free');
     setUserRole('');
+    setUserName(data.user?.name || name);
     showModalMsg('Conta criada! ✓', 'success');
     setTimeout(() => { closeModal(); updateAuthUI(); acceptPendingInvite(); }, 1200);
   } catch { showModalMsg('Erro ao conectar com o servidor.'); }
@@ -190,6 +200,16 @@ function updateAuthUI() {
   links.querySelectorAll('button, .plan-badge').forEach(b => b.remove());
 
   if (token) {
+    // "Olá, Nome 👋" (só o primeiro nome, para caber no topo)
+    const fullName = getUserName().trim();
+    if (fullName) {
+      const hello = document.createElement('span');
+      hello.className = 'nav-hello auth-btn';
+      hello.title = fullName;
+      hello.textContent = `Olá, ${fullName.split(/\s+/)[0]} 👋`;   // textContent: nome nunca vira HTML
+      links.appendChild(hello);
+    }
+
     // Badge do plano
     const badge = document.createElement('span');
     badge.className = 'plan-badge auth-btn';
@@ -249,7 +269,7 @@ function updateAuthUI() {
     const logoutBtn = document.createElement('button');
     logoutBtn.className = 'btn-outline auth-btn';
     logoutBtn.textContent = 'Sair';
-    logoutBtn.onclick = () => { clearToken(); localStorage.removeItem('sg_plan'); localStorage.removeItem('sg_role'); localStorage.removeItem('sg_admin'); location.reload(); };
+    logoutBtn.onclick = () => { clearToken(); localStorage.removeItem('sg_plan'); localStorage.removeItem('sg_role'); localStorage.removeItem('sg_admin'); localStorage.removeItem('sg_name'); location.reload(); };
     links.appendChild(logoutBtn);
 
     // Mostra campo de logo se plano permite

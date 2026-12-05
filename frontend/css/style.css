@@ -698,3 +698,14 @@ a { color: inherit; text-decoration: none; }
 .billing-opt.active { background: #fff; color: #000; }
 .billing-opt.active span { color: #15803d; }
 .billing-note:empty { display: none; }
+
+/* ── OLÁ NO TOPO ── */
+.nav-hello {
+  font-size: 14px;
+  font-weight: 700;
+  color: #fff;
+  white-space: nowrap;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
