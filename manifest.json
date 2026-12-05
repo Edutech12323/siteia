@@ -1,0 +1,18 @@
+{
+  "name": "SiteGen — Crie seu site com IA",
+  "short_name": "SiteGen",
+  "description": "Descreva sua empresa e a IA cria seu site em segundos.",
+  "lang": "pt-BR",
+  "id": "./",
+  "start_url": "./?app=1",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "icons": [
+    { "src": "frontend/img/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "frontend/img/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "frontend/img/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

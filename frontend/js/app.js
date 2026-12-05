@@ -250,6 +250,15 @@ function updateAuthUI() {
   const logoSection = document.getElementById('logoSection');
   if (logoSection) logoSection.style.display = (token && plan !== 'free') ? '' : 'none';
 
+  // Botão "Instalar app" (só aparece quando dá para instalar)
+  if (typeof canShowInstall === 'function' && canShowInstall()) {
+    account.appendChild(navButton('📲 Instalar app', 'btn-outline install-btn', installApp));
+    if (mobile) mobile.appendChild(navButton('📲 Instalar app', 'btn-outline', () => {
+      document.getElementById('navMobile').classList.remove('open');
+      installApp();
+    }));
+  }
+
   if (!token) {
     hello.style.display = 'none';
     account.append(
@@ -1352,6 +1361,53 @@ function startChristmas() {
     f.style.animationDuration = (8 + Math.random() * 10) + 's';
     f.style.animationDelay = (-Math.random() * 18) + 's';
     snow.appendChild(f);
+  }
+}
+
+// ═════════════════════════════════════════════
+//   APP INSTALÁVEL (PWA)
+// ═════════════════════════════════════════════
+// var + function: podem ser usados antes desta linha sem erro
+var installPrompt = null;
+function isInstalledApp() {
+  return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+}
+function isIOS() { return /iphone|ipad|ipod/i.test(navigator.userAgent) && !window.MSStream; }
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register(new URL('sw.js', window.location.href)).catch(() => {});
+  });
+}
+
+// Chrome/Edge/Android avisam quando dá para instalar
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  installPrompt = e;
+  updateAuthUI();
+});
+window.addEventListener('appinstalled', () => {
+  installPrompt = null;
+  updateAuthUI();
+  showToast('App instalado! Procure o ícone do SiteGen. 🎉', 5000);
+});
+
+function canShowInstall() {
+  return !isInstalledApp() && (installPrompt || isIOS());
+}
+
+async function installApp() {
+  if (installPrompt) {
+    installPrompt.prompt();
+    const choice = await installPrompt.userChoice.catch(() => null);
+    installPrompt = null;
+    updateAuthUI();
+    if (choice && choice.outcome === 'dismissed') showToast('Tudo bem! Dá para instalar depois.');
+    return;
+  }
+  if (isIOS()) {
+    // iPhone não tem botão automático: explica o caminho
+    showToast('No iPhone: toque em Compartilhar (□↑) e depois em "Adicionar à Tela de Início".', 8000);
   }
 }
 

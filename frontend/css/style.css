@@ -828,3 +828,11 @@ a { color: inherit; text-decoration: none; }
 .confirm-danger { background: #dc2626; color: #fff; border-color: #dc2626; }
 .confirm-danger:hover:not(:disabled) { background: #b91c1c; }
 .confirm-danger:disabled { opacity: .4; cursor: not-allowed; }
+
+/* ── APP INSTALÁVEL ── */
+.install-btn { border-color: #333; color: #ddd; }
+/* Dentro do app: respeita o entalhe e a barra do celular */
+@media (display-mode: standalone) {
+  .nav { padding-top: env(safe-area-inset-top); }
+  body { padding-bottom: env(safe-area-inset-bottom); }
+}
