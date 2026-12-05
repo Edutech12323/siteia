@@ -190,108 +190,142 @@ async function handlePortal() {
 }
 
 // ── Auth UI update ─────────────────────────────
-function updateAuthUI() {
-  const token = getToken();
-  const plan  = getUserPlan();
-  const links = document.querySelector('.nav-links');
-  if (!links) return;
+function logout() {
+  clearToken();
+  ['sg_plan', 'sg_role', 'sg_admin', 'sg_name'].forEach(k => localStorage.removeItem(k));
+  location.reload();
+}
 
-  // Remove botões antigos de auth
-  links.querySelectorAll('button, .plan-badge').forEach(b => b.remove());
+function navButton(text, className, onclick) {
+  const b = document.createElement('button');
+  b.className = className;
+  b.textContent = text;
+  b.onclick = onclick;
+  return b;
+}
 
-  if (token) {
-    // "Olá, Nome 👋" (só o primeiro nome, para caber no topo)
-    const fullName = getUserName().trim();
-    if (fullName) {
-      const hello = document.createElement('span');
-      hello.className = 'nav-hello auth-btn';
-      hello.title = fullName;
-      hello.textContent = `Olá, ${fullName.split(/\s+/)[0]} 👋`;   // textContent: nome nunca vira HTML
-      links.appendChild(hello);
-    }
-
-    // Badge do plano
-    const badge = document.createElement('span');
-    badge.className = 'plan-badge auth-btn';
-    badge.textContent = plan === 'free' ? 'Free' : plan === 'pro' ? '⚡ Pro' : '🏢 Empresa';
-    badge.style.cssText = 'border:1px solid #333;border-radius:20px;padding:4px 12px;font-size:12px;color:#aaa;';
-    links.appendChild(badge);
-
-    // Botão Meus sites (só planos pagos)
-    if (plan !== 'free') {
-      const sitesBtn = document.createElement('button');
-      sitesBtn.className = 'btn-outline auth-btn';
-      sitesBtn.textContent = 'Meus sites';
-      sitesBtn.onclick = () => {
-        loadMySites().then(() => document.getElementById('meusSites').scrollIntoView({ behavior: 'smooth' }));
-      };
-      links.appendChild(sitesBtn);
-    }
-
-    // Botão do painel admin (só aparece para o dono do SiteGen)
-    if (localStorage.getItem('sg_admin') === '1') {
-      const adminBtn = document.createElement('button');
-      adminBtn.className = 'btn-outline auth-btn';
-      adminBtn.textContent = '⚙ Admin';
-      adminBtn.onclick = () => { window.location.href = 'admin.html'; };
-      links.appendChild(adminBtn);
-    }
-
-    // Botão Equipe (admin ou membro do plano Empresa)
-    const role = getUserRole();
-    if (role === 'owner' || role === 'member') {
-      const teamBtn = document.createElement('button');
-      teamBtn.className = 'btn-outline auth-btn';
-      teamBtn.textContent = 'Equipe';
-      teamBtn.onclick = () => loadTeam().then(() => document.getElementById('equipe').scrollIntoView({ behavior: 'smooth' }));
-      links.appendChild(teamBtn);
-    }
-
-    // Botão Assinatura (só quem paga; membro de equipe não paga)
-    if (plan !== 'free' && role !== 'member') {
-      const subBtn = document.createElement('button');
-      subBtn.className = 'btn-outline auth-btn';
-      subBtn.textContent = 'Assinatura';
-      subBtn.onclick = handlePortal;
-      links.appendChild(subBtn);
-    }
-
-    // Botão upgrade (só free)
-    if (plan === 'free') {
-      const upBtn = document.createElement('button');
-      upBtn.className = 'btn-primary auth-btn';
-      upBtn.textContent = '⚡ Upgrade Pro';
-      upBtn.onclick = () => handleCheckout('pro');
-      links.appendChild(upBtn);
-    }
-
-    // Botão sair
-    const logoutBtn = document.createElement('button');
-    logoutBtn.className = 'btn-outline auth-btn';
-    logoutBtn.textContent = 'Sair';
-    logoutBtn.onclick = () => { clearToken(); localStorage.removeItem('sg_plan'); localStorage.removeItem('sg_role'); localStorage.removeItem('sg_admin'); localStorage.removeItem('sg_name'); location.reload(); };
-    links.appendChild(logoutBtn);
-
-    // Mostra campo de logo se plano permite
-    const logoSection = document.getElementById('logoSection');
-    if (logoSection) logoSection.style.display = (plan !== 'free') ? '' : 'none';
+// Lista do que a conta pode fazer, para o topo e o menu do celular
+function accountItems(plan, role) {
+  const items = [];
+  if (plan !== 'free') {
+    items.push({ text: 'Meus sites', main: true, run: () => loadMySites().then(() => document.getElementById('meusSites').scrollIntoView({ behavior: 'smooth' })) });
   } else {
-    const loginBtn = document.createElement('button');
-    loginBtn.className = 'btn-outline auth-btn';
-    loginBtn.textContent = 'Entrar';
-    loginBtn.onclick = () => openModal('login');
-    links.appendChild(loginBtn);
+    items.push({ text: '⚡ Upgrade Pro', main: true, primary: true, run: () => handleCheckout('pro') });
+  }
+  if (role === 'owner' || role === 'member') {
+    items.push({ text: '👥 Equipe', run: () => loadTeam().then(() => document.getElementById('equipe').scrollIntoView({ behavior: 'smooth' })) });
+  }
+  if (plan !== 'free' && role !== 'member') items.push({ text: '💳 Assinatura', run: handlePortal });
+  if (localStorage.getItem('sg_admin') === '1') items.push({ text: '⚙ Painel admin', run: () => { window.location.href = 'admin.html'; } });
+  items.push({ text: '↪ Sair', danger: true, run: logout });
+  return items;
+}
 
-    const regBtn = document.createElement('button');
-    regBtn.className = 'btn-primary auth-btn';
-    regBtn.textContent = 'Criar conta';
-    regBtn.onclick = () => openModal('register');
-    links.appendChild(regBtn);
+function closeAccountMenu() {
+  const menu = document.getElementById('accountMenu');
+  const btn  = document.getElementById('accountMenuBtn');
+  if (menu) menu.hidden = true;
+  if (btn) btn.setAttribute('aria-expanded', 'false');
+}
 
-    const logoSection = document.getElementById('logoSection');
-    if (logoSection) logoSection.style.display = 'none';
+function updateAuthUI() {
+  const token   = getToken();
+  const plan    = getUserPlan();
+  const role    = getUserRole();
+  const account = document.getElementById('navAccount');
+  const mobile  = document.getElementById('navMobileAccount');
+  const hello   = document.getElementById('navHello');
+  if (!account) return;
+  account.innerHTML = '';
+  if (mobile) mobile.innerHTML = '';
+
+  const logoSection = document.getElementById('logoSection');
+  if (logoSection) logoSection.style.display = (token && plan !== 'free') ? '' : 'none';
+
+  if (!token) {
+    hello.style.display = 'none';
+    account.append(
+      navButton('Entrar', 'btn-outline', () => openModal('login')),
+      navButton('Criar conta', 'btn-primary', () => openModal('register')),
+    );
+    if (mobile) mobile.append(
+      navButton('Entrar', 'btn-outline', () => openModal('login')),
+      navButton('Criar conta', 'btn-primary', () => openModal('register')),
+    );
+    return;
+  }
+
+  // ── Esquerda: "Olá, bem-vindo(a)" + nome ──
+  const fullName = getUserName().trim();
+  if (fullName) {
+    document.getElementById('navHelloName').textContent = fullName;   // texto, nunca HTML
+    hello.title = fullName;
+    hello.style.display = '';
+  } else {
+    hello.style.display = 'none';
+  }
+
+  // ── Direita: plano + ação principal + menu "Conta" ──
+  const badge = document.createElement('span');
+  badge.className = 'plan-badge';
+  badge.textContent = plan === 'free' ? 'Free' : plan === 'pro' ? '⚡ Pro' : '🏢 Empresa';
+  account.appendChild(badge);
+
+  const items = accountItems(plan, role);
+  const main  = items.find(i => i.main);
+  account.appendChild(navButton(main.text, main.primary ? 'btn-primary' : 'btn-outline', main.run));
+
+  const wrap = document.createElement('div');
+  wrap.className = 'account-wrap';
+  const menuBtn = navButton('Conta ▾', 'btn-outline account-btn', (e) => {
+    e.stopPropagation();
+    const menu = document.getElementById('accountMenu');
+    menu.hidden = !menu.hidden;
+    menuBtn.setAttribute('aria-expanded', String(!menu.hidden));
+  });
+  menuBtn.id = 'accountMenuBtn';
+  menuBtn.setAttribute('aria-haspopup', 'true');
+  menuBtn.setAttribute('aria-expanded', 'false');
+
+  const menu = document.createElement('div');
+  menu.className = 'account-menu';
+  menu.id = 'accountMenu';
+  menu.hidden = true;
+  menu.setAttribute('role', 'menu');
+  if (fullName) {
+    const who = document.createElement('div');
+    who.className = 'account-menu-who';
+    who.textContent = fullName;
+    menu.appendChild(who);
+  }
+  items.filter(i => !i.main).forEach(i => {
+    const it = navButton(i.text, 'account-menu-item' + (i.danger ? ' danger' : ''), () => { closeAccountMenu(); i.run(); });
+    it.setAttribute('role', 'menuitem');
+    menu.appendChild(it);
+  });
+  wrap.append(menuBtn, menu);
+  account.appendChild(wrap);
+
+  // ── Menu do celular: tudo em lista ──
+  if (mobile) {
+    if (fullName) {
+      const who = document.createElement('div');
+      who.className = 'account-menu-who';
+      who.textContent = `Olá, ${fullName} · ${badge.textContent}`;
+      mobile.appendChild(who);
+    }
+    items.forEach(i => mobile.appendChild(navButton(i.text, i.primary ? 'btn-primary' : 'btn-outline', () => {
+      document.getElementById('navMobile').classList.remove('open');
+      i.run();
+    })));
   }
 }
+
+// Fecha o menu "Conta" ao clicar fora ou apertar Esc
+document.addEventListener('click', (e) => {
+  if (!e.target.closest || !e.target.closest('.account-wrap')) closeAccountMenu();
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeAccountMenu(); });
 
 // ── Example quick-fill ─────────────────────────
 function useExample(text) {

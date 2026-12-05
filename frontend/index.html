@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SiteGen — Crie seu site com IA</title>
-  <link rel="stylesheet" href="css/style.css?v=17" />
+  <link rel="stylesheet" href="css/style.css?v=18" />
 </head>
 <body>
 
@@ -18,22 +18,29 @@
   <!-- NAVBAR -->
   <nav class="nav">
     <div class="nav-inner">
-      <img class="logo" src="img/logo-natal.png" alt="SiteGen" style="height:36px;width:auto;" />
+      <!-- ESQUERDA: logo + olá -->
+      <div class="nav-left">
+        <a href="#" class="nav-logo-link" aria-label="SiteGen, voltar ao topo"><img class="logo" src="img/logo-natal.png" alt="SiteGen" style="height:36px;width:auto;" /></a>
+        <div class="nav-hello" id="navHello" style="display:none">
+          <span class="nav-hello-top">Olá, bem-vindo(a)</span>
+          <strong class="nav-hello-name" id="navHelloName"></strong>
+        </div>
+      </div>
+      <!-- MEIO: links -->
       <div class="nav-links">
         <a href="#como-funciona">Como funciona</a>
         <a href="#exemplos">Exemplos</a>
         <a href="#precos">Preços</a>
-        <button class="btn-outline" onclick="openModal('login')">Entrar</button>
-        <button class="btn-primary" onclick="openModal('register')">Criar conta</button>
       </div>
+      <!-- DIREITA: conta (montado pelo app.js) -->
+      <div class="nav-account" id="navAccount"></div>
       <button class="menu-toggle" id="menuToggle" aria-label="Menu">☰</button>
     </div>
     <div class="nav-mobile" id="navMobile">
       <a href="#como-funciona">Como funciona</a>
       <a href="#exemplos">Exemplos</a>
       <a href="#precos">Preços</a>
-      <button class="btn-outline" onclick="openModal('login')">Entrar</button>
-      <button class="btn-primary" onclick="openModal('register')">Criar conta</button>
+      <div class="nav-mobile-account" id="navMobileAccount"></div>
     </div>
   </nav>
 
@@ -400,7 +407,7 @@
   <!-- TOAST -->
   <div class="toast" id="toast"></div>
 
-  <script src="js/app.js?v=17"></script>
+  <script src="js/app.js?v=18"></script>
   <!--Start of Tawk.to Script-->
   <script type="text/javascript">
   var Tawk_API=Tawk_API||{}, Tawk_LoadStart=new Date();
