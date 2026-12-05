@@ -85,6 +85,15 @@ async function initDB() {
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `);
+  // Código de 6 números para trocar a senha logado (guarda só o hash)
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS password_codes (
+      user_id    TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      code_hash  TEXT NOT NULL,
+      expires_at TIMESTAMPTZ NOT NULL,
+      tries      INT NOT NULL DEFAULT 0
+    )
+  `);
   // Foto de perfil (imagem pequena em base64, ~10 KB)
   await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar TEXT`);
   // Publicação: link público /s/<slug>
@@ -861,6 +870,80 @@ app.post('/me/name', authRequired, async (req, res) => {
   } catch (err) {
     console.error('Name error:', err.message);
     res.status(500).json({ error: 'Erro ao salvar o nome.' });
+  }
+});
+
+// ── Trocar senha com código no e-mail ─────────────────────────────────────
+const CODE_TTL_MIN   = 10;
+const CODE_MAX_TRIES = 5;
+const codeHash = (userId, code) => crypto.createHash('sha256').update(`${userId}:${code}`).digest('hex');
+
+// 1) Manda um código de 6 números para o e-mail da conta
+app.post('/me/password/code', authLimiter, authRequired, async (req, res) => {
+  try {
+    const user = await getUser(req.user.id);
+    if (!user) return res.status(404).json({ error: 'Usuário não encontrado.' });
+
+    const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+    await pool.query(
+      `INSERT INTO password_codes (user_id, code_hash, expires_at, tries)
+       VALUES ($1, $2, NOW() + INTERVAL '${CODE_TTL_MIN} minutes', 0)
+       ON CONFLICT (user_id) DO UPDATE SET code_hash = EXCLUDED.code_hash, expires_at = EXCLUDED.expires_at, tries = 0`,
+      [user.id, codeHash(user.id, code)]
+    );
+
+    const sent = await sendEmail(user.email, `Seu código do SiteGen: ${code}`, `
+      <div style="font-family:system-ui,sans-serif;max-width:480px;margin:auto;padding:24px">
+        <h2 style="margin:0 0 12px">Trocar senha</h2>
+        <p>Olá, ${user.name}. Use este código para trocar sua senha:</p>
+        <p style="font-size:32px;font-weight:900;letter-spacing:8px;margin:20px 0;background:#f4f4f4;padding:14px;text-align:center;border-radius:10px">${code}</p>
+        <p style="color:#666;font-size:13px">O código vale por ${CODE_TTL_MIN} minutos. Se não foi você, ignore este e-mail e sua senha continua a mesma.</p>
+      </div>`);
+    if (!sent) return res.status(500).json({ error: 'Não foi possível enviar o e-mail. Tente de novo.' });
+
+    // Mostra o e-mail meio escondido: ed***@gmail.com
+    const [local, domain] = user.email.split('@');
+    res.json({ message: `Enviamos um código para ${local.slice(0, 2)}***@${domain}.` });
+  } catch (err) {
+    console.error('Password code error:', err.message);
+    res.status(500).json({ error: 'Erro ao enviar o código.' });
+  }
+});
+
+// 2) Confere o código e grava a senha nova
+app.post('/me/password', authLimiter, authRequired, async (req, res) => {
+  const { code, password } = req.body || {};
+  if (typeof code !== 'string' || !/^\d{6}$/.test(code.trim()))
+    return res.status(400).json({ error: 'O código tem 6 números.' });
+  if (typeof password !== 'string' || password.length < 8)
+    return res.status(400).json({ error: 'A senha nova precisa ter no mínimo 8 caracteres.' });
+  if (password.length > 200) return res.status(400).json({ error: 'Senha muito longa.' });
+
+  try {
+    const row = (await pool.query('SELECT code_hash, expires_at, tries FROM password_codes WHERE user_id = $1', [req.user.id])).rows[0];
+    if (!row || new Date(row.expires_at) < new Date())
+      return res.status(400).json({ error: 'Código expirado. Peça um novo.' });
+    if (row.tries >= CODE_MAX_TRIES) {
+      await pool.query('DELETE FROM password_codes WHERE user_id = $1', [req.user.id]);
+      return res.status(429).json({ error: 'Muitas tentativas erradas. Peça um código novo.' });
+    }
+
+    const expected = Buffer.from(row.code_hash, 'hex');
+    const given    = Buffer.from(codeHash(req.user.id, code.trim()), 'hex');
+    if (!crypto.timingSafeEqual(expected, given)) {
+      await pool.query('UPDATE password_codes SET tries = tries + 1 WHERE user_id = $1', [req.user.id]);
+      const left = CODE_MAX_TRIES - row.tries - 1;
+      return res.status(400).json({ error: left > 0 ? `Código errado. Você tem mais ${left} tentativa(s).` : 'Código errado. Peça um código novo.' });
+    }
+
+    const hash = await bcrypt.hash(password, 12);
+    await pool.query('UPDATE users SET hash = $1 WHERE id = $2', [hash, req.user.id]);
+    await pool.query('DELETE FROM password_codes WHERE user_id = $1', [req.user.id]);
+    await pool.query('DELETE FROM password_resets WHERE user_id = $1', [req.user.id]);
+    res.json({ message: 'Senha trocada! ✓' });
+  } catch (err) {
+    console.error('Password change error:', err.message);
+    res.status(500).json({ error: 'Erro ao trocar a senha.' });
   }
 });
 

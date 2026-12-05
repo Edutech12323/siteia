@@ -363,7 +363,50 @@ function renderAvatar(fullName) {
 }
 
 // ── Configurações da conta ──
+// ── Trocar senha com código ──
+function resetPasswordForm() {
+  document.getElementById('pwStep1').style.display = '';
+  document.getElementById('pwStep2').style.display = 'none';
+  ['pwCode', 'pwNew', 'pwNew2'].forEach(id => { document.getElementById(id).value = ''; });
+}
+
+async function sendPasswordCode() {
+  const btn = document.getElementById('pwSendBtn');
+  btn.disabled = true;
+  try {
+    const res  = await fetch(`${API_BASE}/me/password/code`, { method: 'POST', headers: authHeaders() });
+    const data = await res.json();
+    if (!res.ok) { showModalMsg(data.error || 'Erro ao enviar o código.'); return; }
+    document.getElementById('pwSentMsg').textContent = data.message + ' Olhe também o spam. O código vale 10 minutos.';
+    document.getElementById('pwStep1').style.display = 'none';
+    document.getElementById('pwStep2').style.display = '';
+    clearModalMsg();
+    document.getElementById('pwCode').focus();
+  } catch { showModalMsg('Erro ao conectar com o servidor.'); }
+  finally { btn.disabled = false; }
+}
+
+async function changePassword() {
+  const code = document.getElementById('pwCode').value.replace(/\D/g, '');
+  const p1   = document.getElementById('pwNew').value;
+  const p2   = document.getElementById('pwNew2').value;
+  if (code.length !== 6) { showModalMsg('Digite o código de 6 números do e-mail.'); return; }
+  if (p1.length < 8)     { showModalMsg('A senha nova precisa ter no mínimo 8 caracteres.'); return; }
+  if (p1 !== p2)         { showModalMsg('As senhas não são iguais.'); return; }
+  const btn = document.getElementById('pwSaveBtn');
+  btn.disabled = true;
+  try {
+    const res  = await fetch(`${API_BASE}/me/password`, { method: 'POST', headers: authHeaders(true), body: JSON.stringify({ code, password: p1 }) });
+    const data = await res.json();
+    if (!res.ok) { showModalMsg(data.error || 'Erro ao trocar a senha.'); return; }
+    resetPasswordForm();
+    showModalMsg('Senha trocada! Use a senha nova no próximo login. ✓', 'success');
+  } catch { showModalMsg('Erro ao conectar com o servidor.'); }
+  finally { btn.disabled = false; }
+}
+
 function openSettings() {
+  resetPasswordForm();
   document.getElementById('settingsName').value  = getUserName();
   document.getElementById('settingsEmail').value = localStorage.getItem('sg_email') || '';
   renderAvatar(getUserName());
