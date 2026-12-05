@@ -34,6 +34,7 @@ async function refreshMe() {
     const d = await res.json();
     if (d.plan) {
       setUserPlan(d.plan); setUserRole(d.role); setUserName(d.name); setUserAvatar(d.avatar);
+      if (d.email) localStorage.setItem('sg_email', d.email);
       d.isAdmin ? localStorage.setItem('sg_admin', '1') : localStorage.removeItem('sg_admin');
       updateAuthUI(); loadMySites();
     }
@@ -60,6 +61,7 @@ function openModal(type) {
   document.getElementById('modalRegister').style.display = type === 'register' ? '' : 'none';
   document.getElementById('modalForgot').style.display   = type === 'forgot'   ? '' : 'none';
   document.getElementById('modalReset').style.display    = type === 'reset'    ? '' : 'none';
+  document.getElementById('modalSettings').style.display = type === 'settings' ? '' : 'none';
   document.getElementById('modalMsg').style.display      = 'none';
 }
 function closeModal() {
@@ -115,6 +117,7 @@ async function handleRegister() {
     setUserPlan('free');
     setUserRole('');
     setUserName(data.user?.name || name);
+    if (data.user?.email) localStorage.setItem('sg_email', data.user.email);
     showModalMsg('Conta criada! ✓', 'success');
     setTimeout(() => { closeModal(); updateAuthUI(); acceptPendingInvite(); }, 1200);
   } catch { showModalMsg('Erro ao conectar com o servidor.'); }
@@ -196,7 +199,7 @@ async function handlePortal() {
 // ── Auth UI update ─────────────────────────────
 function logout() {
   clearToken();
-  ['sg_plan', 'sg_role', 'sg_admin', 'sg_name', 'sg_avatar'].forEach(k => localStorage.removeItem(k));
+  ['sg_plan', 'sg_role', 'sg_admin', 'sg_name', 'sg_avatar', 'sg_email'].forEach(k => localStorage.removeItem(k));
   location.reload();
 }
 
@@ -221,8 +224,7 @@ function accountItems(plan, role) {
   }
   if (plan !== 'free' && role !== 'member') items.push({ text: '💳 Assinatura', run: handlePortal });
   if (localStorage.getItem('sg_admin') === '1') items.push({ text: '⚙ Painel admin', run: () => { window.location.href = 'admin.html'; } });
-  items.push({ text: '🖼 Foto de perfil', run: pickAvatar });
-  if (getUserAvatar()) items.push({ text: '✕ Remover foto', run: removeAvatar });
+  items.push({ text: '⚙ Configurações', run: openSettings });
   items.push({ text: '↪ Sair', danger: true, run: logout });
   return items;
 }
@@ -332,19 +334,48 @@ function updateAuthUI() {
 //   FOTO DE PERFIL
 // ═════════════════════════════════════════════
 function renderAvatar(fullName) {
-  const box = document.getElementById('navAvatar');
-  if (!box) return;
-  box.innerHTML = '';
   const avatar = getUserAvatar();
-  if (avatar && avatar.startsWith('data:image/')) {
-    const img = document.createElement('img');
-    img.src = avatar;
-    img.alt = '';
-    box.appendChild(img);
-  } else {
-    // Sem foto: primeira letra do nome
-    box.textContent = (fullName || '?').trim().charAt(0).toUpperCase() || '?';
-  }
+  ['navAvatar', 'settingsAvatar'].forEach(id => {
+    const box = document.getElementById(id);
+    if (!box) return;
+    box.innerHTML = '';
+    if (avatar && avatar.startsWith('data:image/')) {
+      const img = document.createElement('img');
+      img.src = avatar;
+      img.alt = '';
+      box.appendChild(img);
+    } else {
+      // Sem foto: primeira letra do nome
+      box.textContent = (fullName || '?').trim().charAt(0).toUpperCase() || '?';
+    }
+  });
+  const rm = document.getElementById('settingsRemovePhoto');
+  if (rm) rm.style.display = avatar ? '' : 'none';
+}
+
+// ── Configurações da conta ──
+function openSettings() {
+  document.getElementById('settingsName').value  = getUserName();
+  document.getElementById('settingsEmail').value = localStorage.getItem('sg_email') || '';
+  renderAvatar(getUserName());
+  openModal('settings');
+}
+
+async function saveSettings() {
+  const name = document.getElementById('settingsName').value.trim();
+  if (name.length < 2) { showModalMsg('O nome precisa ter pelo menos 2 letras.'); return; }
+  const btn = document.getElementById('settingsSaveBtn');
+  btn.disabled = true;
+  try {
+    const res  = await fetch(`${API_BASE}/me/name`, { method: 'POST', headers: authHeaders(true), body: JSON.stringify({ name }) });
+    const data = await res.json();
+    if (!res.ok) { showModalMsg(data.error || 'Erro ao salvar.'); return; }
+    setUserName(data.name);
+    updateAuthUI();
+    renderAvatar(getUserName());
+    showModalMsg('Salvo! ✓', 'success');
+  } catch { showModalMsg('Erro ao conectar com o servidor.'); }
+  finally { btn.disabled = false; }
 }
 
 function pickAvatar() {

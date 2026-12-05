@@ -849,6 +849,21 @@ app.get('/me', authRequired, async (req, res) => {
   }
 });
 
+// ── POST /me/name — troca o nome do usuário ───────────────────────────────
+app.post('/me/name', authRequired, async (req, res) => {
+  const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+  if (name.length < 2)  return res.status(400).json({ error: 'O nome precisa ter pelo menos 2 letras.' });
+  if (name.length > 80) return res.status(400).json({ error: 'Nome muito longo (máximo 80).' });
+  try {
+    const safeName = validator.escape(name);   // mesmo cuidado do cadastro
+    await pool.query('UPDATE users SET name = $1 WHERE id = $2', [safeName, req.user.id]);
+    res.json({ name: safeName });
+  } catch (err) {
+    console.error('Name error:', err.message);
+    res.status(500).json({ error: 'Erro ao salvar o nome.' });
+  }
+});
+
 // ── POST /me/avatar — troca ou remove a foto de perfil ────────────────────
 const AVATAR_RE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/;
 app.post('/me/avatar', authRequired, async (req, res) => {

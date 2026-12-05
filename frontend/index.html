@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SiteGen — Crie seu site com IA</title>
-  <link rel="stylesheet" href="css/style.css?v=19" />
+  <link rel="stylesheet" href="css/style.css?v=20" />
 </head>
 <body>
 
@@ -404,6 +404,25 @@
         <p class="terms-note">Ao criar a conta, você aceita os <a href="termos.html" target="_blank">Termos de Uso</a> e a <a href="privacidade.html" target="_blank">Política de Privacidade</a>.</p>
         <p class="modal-switch">Já tem conta? <a onclick="openModal('login')">Entrar</a></p>
       </div>
+      <div id="modalSettings" style="display:none">
+        <h2>Configurações</h2>
+        <div class="settings-photo">
+          <div class="nav-avatar settings-avatar" id="settingsAvatar"></div>
+          <div class="settings-photo-btns">
+            <button class="btn-outline" onclick="pickAvatar()">Trocar foto</button>
+            <button class="btn-outline" id="settingsRemovePhoto" onclick="removeAvatar()">Remover foto</button>
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Nome de usuário ou da empresa</label>
+          <input type="text" id="settingsName" maxlength="80" placeholder="Seu nome" />
+        </div>
+        <div class="form-group">
+          <label>E-mail</label>
+          <input type="email" id="settingsEmail" disabled />
+        </div>
+        <button class="btn-primary btn-full" id="settingsSaveBtn" onclick="saveSettings()">Salvar</button>
+      </div>
       <div id="modalMsg" class="modal-msg" style="display:none"></div>
     </div>
   </div>
@@ -411,7 +430,7 @@
   <!-- TOAST -->
   <div class="toast" id="toast"></div>
 
-  <script src="js/app.js?v=19"></script>
+  <script src="js/app.js?v=20"></script>
   <!--Start of Tawk.to Script-->
   <script type="text/javascript">
   var Tawk_API=Tawk_API||{}, Tawk_LoadStart=new Date();
