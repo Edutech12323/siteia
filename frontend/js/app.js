@@ -18,6 +18,10 @@ function decodeName(s) {
   const map = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#x27;': "'", '&#x2F;': '/', '&#96;': '`' };
   return String(s || '').replace(/&(amp|lt|gt|quot|#x27|#x2F|#96);/g, m => map[m]);
 }
+function getUserAvatar() { return localStorage.getItem('sg_avatar') || ''; }
+function setUserAvatar(a) {
+  try { a ? localStorage.setItem('sg_avatar', a) : localStorage.removeItem('sg_avatar'); } catch {}
+}
 function getUserName() { return localStorage.getItem('sg_name') || ''; }
 function setUserName(n) { n ? localStorage.setItem('sg_name', decodeName(n)) : localStorage.removeItem('sg_name'); }
 
@@ -29,7 +33,7 @@ async function refreshMe() {
     if (res.status === 401) { clearToken(); updateAuthUI(); return; }
     const d = await res.json();
     if (d.plan) {
-      setUserPlan(d.plan); setUserRole(d.role); setUserName(d.name);
+      setUserPlan(d.plan); setUserRole(d.role); setUserName(d.name); setUserAvatar(d.avatar);
       d.isAdmin ? localStorage.setItem('sg_admin', '1') : localStorage.removeItem('sg_admin');
       updateAuthUI(); loadMySites();
     }
@@ -192,7 +196,7 @@ async function handlePortal() {
 // ── Auth UI update ─────────────────────────────
 function logout() {
   clearToken();
-  ['sg_plan', 'sg_role', 'sg_admin', 'sg_name'].forEach(k => localStorage.removeItem(k));
+  ['sg_plan', 'sg_role', 'sg_admin', 'sg_name', 'sg_avatar'].forEach(k => localStorage.removeItem(k));
   location.reload();
 }
 
@@ -217,6 +221,8 @@ function accountItems(plan, role) {
   }
   if (plan !== 'free' && role !== 'member') items.push({ text: '💳 Assinatura', run: handlePortal });
   if (localStorage.getItem('sg_admin') === '1') items.push({ text: '⚙ Painel admin', run: () => { window.location.href = 'admin.html'; } });
+  items.push({ text: '🖼 Foto de perfil', run: pickAvatar });
+  if (getUserAvatar()) items.push({ text: '✕ Remover foto', run: removeAvatar });
   items.push({ text: '↪ Sair', danger: true, run: logout });
   return items;
 }
@@ -261,6 +267,7 @@ function updateAuthUI() {
     document.getElementById('navHelloName').textContent = fullName;   // texto, nunca HTML
     hello.title = fullName;
     hello.style.display = '';
+    renderAvatar(fullName);
   } else {
     hello.style.display = 'none';
   }
@@ -319,6 +326,82 @@ function updateAuthUI() {
       i.run();
     })));
   }
+}
+
+// ═════════════════════════════════════════════
+//   FOTO DE PERFIL
+// ═════════════════════════════════════════════
+function renderAvatar(fullName) {
+  const box = document.getElementById('navAvatar');
+  if (!box) return;
+  box.innerHTML = '';
+  const avatar = getUserAvatar();
+  if (avatar && avatar.startsWith('data:image/')) {
+    const img = document.createElement('img');
+    img.src = avatar;
+    img.alt = '';
+    box.appendChild(img);
+  } else {
+    // Sem foto: primeira letra do nome
+    box.textContent = (fullName || '?').trim().charAt(0).toUpperCase() || '?';
+  }
+}
+
+function pickAvatar() {
+  const input = document.getElementById('avatarInput');
+  input.value = '';
+  input.click();
+}
+
+// Corta o meio da foto em quadrado e diminui para 160x160
+function makeAvatar(file) {
+  return new Promise((resolve, reject) => {
+    if (!/^image\/(png|jpeg|webp)$/.test(file.type)) return reject(new Error('Use uma foto JPG, PNG ou WEBP.'));
+    if (file.size > 15 * 1024 * 1024) return reject(new Error('Foto muito grande (máximo 15 MB).'));
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Não deu para ler a foto.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Formato de foto não suportado.'));
+      img.onload = () => {
+        const side = Math.min(img.width, img.height);
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 160;
+        canvas.getContext('2d').drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 160, 160);
+        let url = canvas.toDataURL('image/webp', 0.85);
+        if (!url.startsWith('data:image/webp')) url = canvas.toDataURL('image/jpeg', 0.85);
+        resolve(url);
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+async function saveAvatar(avatar) {
+  const res  = await fetch(`${API_BASE}/me/avatar`, { method: 'POST', headers: authHeaders(true), body: JSON.stringify({ avatar }) });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Erro ao salvar a foto.');
+  setUserAvatar(data.avatar);
+  updateAuthUI();
+}
+
+document.getElementById('avatarInput').addEventListener('change', async (e) => {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  try {
+    const avatar = await makeAvatar(file);
+    await saveAvatar(avatar);
+    showToast('Foto de perfil salva! ✓');
+  } catch (err) { showToast(err.message || 'Erro ao conectar com o servidor.'); }
+});
+
+async function removeAvatar() {
+  if (!confirm('Remover sua foto de perfil?')) return;
+  try {
+    await saveAvatar(null);
+    showToast('Foto removida.');
+  } catch (err) { showToast(err.message || 'Erro ao conectar com o servidor.'); }
 }
 
 // Fecha o menu "Conta" ao clicar fora ou apertar Esc

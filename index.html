@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SiteGen — Crie seu site com IA</title>
-  <link rel="stylesheet" href="frontend/css/style.css?v=18" />
+  <link rel="stylesheet" href="frontend/css/style.css?v=19" />
 </head>
 <body>
 
@@ -22,9 +22,13 @@
       <div class="nav-left">
         <a href="#" class="nav-logo-link" aria-label="SiteGen, voltar ao topo"><img class="logo" src="frontend/img/logo-natal.png" alt="SiteGen" style="height:36px;width:auto;" /></a>
         <div class="nav-hello" id="navHello" style="display:none">
-          <span class="nav-hello-top">Olá, bem-vindo(a)</span>
-          <strong class="nav-hello-name" id="navHelloName"></strong>
+          <button class="nav-avatar" id="navAvatar" onclick="pickAvatar()" title="Trocar foto de perfil" aria-label="Trocar foto de perfil"></button>
+          <div class="nav-hello-text">
+            <span class="nav-hello-top">Olá, bem-vindo(a)</span>
+            <strong class="nav-hello-name" id="navHelloName"></strong>
+          </div>
         </div>
+        <input type="file" id="avatarInput" accept="image/png,image/jpeg,image/webp" style="display:none" />
       </div>
       <!-- MEIO: links -->
       <div class="nav-links">
@@ -407,7 +411,7 @@
   <!-- TOAST -->
   <div class="toast" id="toast"></div>
 
-  <script src="frontend/js/app.js?v=18"></script>
+  <script src="frontend/js/app.js?v=19"></script>
   <!--Start of Tawk.to Script-->
   <script type="text/javascript">
   var Tawk_API=Tawk_API||{}, Tawk_LoadStart=new Date();

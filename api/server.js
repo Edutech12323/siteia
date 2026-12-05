@@ -85,6 +85,8 @@ async function initDB() {
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `);
+  // Foto de perfil (imagem pequena em base64, ~10 KB)
+  await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar TEXT`);
   // Publicação: link público /s/<slug>
   await pool.query(`ALTER TABLE sites ADD COLUMN IF NOT EXISTS slug TEXT UNIQUE`);
   await pool.query(`ALTER TABLE sites ADD COLUMN IF NOT EXISTS published BOOLEAN NOT NULL DEFAULT FALSE`);
@@ -248,7 +250,11 @@ app.post('/webhook/stripe', express.raw({ type: 'application/json' }), async (re
 // Rotas /sites recebem o HTML inteiro (com logo), então têm limite maior
 const jsonSmall = express.json({ limit: '10kb' });
 const jsonLarge = express.json({ limit: '8mb' }); // sites com fotos
-app.use((req, res, next) => (req.path.startsWith('/sites') || req.path.startsWith('/admin') ? jsonLarge : jsonSmall)(req, res, next));
+const jsonAvatar = express.json({ limit: '100kb' }); // foto de perfil
+app.use((req, res, next) => {
+  if (req.path === '/me/avatar') return jsonAvatar(req, res, next);
+  return (req.path.startsWith('/sites') || req.path.startsWith('/admin') ? jsonLarge : jsonSmall)(req, res, next);
+});
 
 // ── Rate Limiting ─────────────────────────────────────────────────────────
 const globalLimiter = rateLimit({
@@ -836,9 +842,25 @@ app.get('/me', authRequired, async (req, res) => {
       role: ctx.role,
       teamOwnerName: ctx.role === 'member' && ctx.owner ? ctx.owner.name : null,
       isAdmin: isAdminEmail(ctx.user.email),
+      avatar: ctx.user.avatar || null,
     });
   } catch (err) {
     res.status(500).json({ error: 'Erro ao buscar usuário.' });
+  }
+});
+
+// ── POST /me/avatar — troca ou remove a foto de perfil ────────────────────
+const AVATAR_RE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/;
+app.post('/me/avatar', authRequired, async (req, res) => {
+  const { avatar } = req.body || {};
+  if (avatar !== null && (typeof avatar !== 'string' || !AVATAR_RE.test(avatar) || avatar.length > 80000))
+    return res.status(400).json({ error: 'Foto inválida ou grande demais.' });
+  try {
+    await pool.query('UPDATE users SET avatar = $1 WHERE id = $2', [avatar, req.user.id]);
+    res.json({ avatar });
+  } catch (err) {
+    console.error('Avatar error:', err.message);
+    res.status(500).json({ error: 'Erro ao salvar a foto.' });
   }
 });
 
