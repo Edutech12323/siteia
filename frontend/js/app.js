@@ -709,7 +709,12 @@ async function openEditor(id) {
     editorSiteId = id;
     document.getElementById('editorTitle').value = data.title;
     renderPublish(data.slug, data.published, data.title);
-    document.getElementById('multipageCheck').checked = !!data.multipage;
+    // Páginas separadas: só no plano Empresa
+    const isEmpresa = getUserPlan() === 'empresa';
+    const check = document.getElementById('multipageCheck');
+    check.disabled = !isEmpresa;
+    check.checked  = isEmpresa && !!data.multipage;
+    document.getElementById('multipageUpgrade').style.display = isEmpresa ? 'none' : '';
     document.getElementById('editorSection').style.display = '';
     loadIntoEditor(data.html);
     document.getElementById('editorSection').scrollIntoView({ behavior: 'smooth', block: 'start' });

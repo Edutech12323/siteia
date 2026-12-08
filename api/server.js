@@ -108,9 +108,9 @@ async function initDB() {
 // ── Limites por plano ─────────────────────────────────────────────────────
 const PLAN_LIMITS = { free: 1, pro: Infinity, empresa: Infinity };
 const PLAN_FEATURES = {
-  free:    { logo: false, download: false, maxSites: 0,        branding: true  },
-  pro:     { logo: true,  download: true,  maxSites: 5,        branding: true  },
-  empresa: { logo: true,  download: true,  maxSites: Infinity, branding: false },
+  free:    { logo: false, download: false, maxSites: 0,        branding: true,  multipage: false },
+  pro:     { logo: true,  download: true,  maxSites: 5,        branding: true,  multipage: false },
+  empresa: { logo: true,  download: true,  maxSites: Infinity, branding: false, multipage: true  },
 };
 
 // Selo "Feito com SiteGen" (some no plano Empresa)
@@ -693,10 +693,11 @@ app.put('/sites/:id', authRequired, async (req, res) => {
   const id = parseSiteId(req.params.id);
   if (!id) return res.status(400).json({ error: 'Site inválido.' });
   let { html, title } = req.body || {};
-  const multipage = typeof req.body?.multipage === 'boolean' ? req.body.multipage : null;
+  let multipage = typeof req.body?.multipage === 'boolean' ? req.body.multipage : null;
   if (typeof html !== 'string' || !html.trim()) return res.status(400).json({ error: 'HTML vazio.' });
   try {
     const user = await requirePaid(req, res); if (!user) return;
+    if (multipage && !PLAN_FEATURES[user.plan].multipage) multipage = null;   // só Empresa liga
     html = PLAN_FEATURES[user.plan].branding ? addBranding(html) : removeBranding(html);
     const safeTitle = typeof title === 'string' && title.trim() ? title.trim().slice(0, 80) : null;
     const r = await pool.query(
@@ -869,12 +870,14 @@ async function servePublicSite(req, res) {
 
     let html = site.html;
     const page = req.params.page ? String(req.params.page) : null;
+    const canMultipage = !!PLAN_FEATURES[ctx.plan]?.multipage;   // só plano Empresa
     if (page) {
       // Página de uma parte só (ex: /nome/produtos)
+      if (!canMultipage) return res.redirect(302, `/${slug}#${encodeURIComponent(page)}`);
       if (!PAGE_RE.test(page)) return res.status(404).send(OFFLINE_PAGE);
       html = buildSectionPage(html, slug, page);
       if (!html) return res.redirect(302, `/${slug}`);   // parte não existe: volta ao site
-    } else if (site.multipage) {
+    } else if (site.multipage && canMultipage) {
       html = menuToPages(html, slug);
     }
     res.send(openLinksInNewTab(html));

@@ -13,7 +13,7 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black" />
   <meta name="apple-mobile-web-app-title" content="SiteGen" />
-  <link rel="stylesheet" href="frontend/css/style.css?v=26" />
+  <link rel="stylesheet" href="frontend/css/style.css?v=27" />
 </head>
 <body>
 
@@ -217,8 +217,9 @@
           <p class="editor-hint" id="publishStatus">Use letras, números e hífen. Ex: padaria-do-ze</p>
           <label class="multipage-opt">
             <input type="checkbox" id="multipageCheck" />
-            <span><strong>Menu abre páginas separadas</strong> — ex: clicar em "Produtos" abre uma aba nova só com os produtos. Vale no site publicado depois de Salvar.</span>
+            <span><strong>Menu abre páginas separadas</strong> <span class="plan-tag">🏢 Empresa</span> — ex: clicar em "Produtos" abre uma aba nova só com os produtos. Vale no site publicado depois de Salvar.</span>
           </label>
+          <p class="editor-hint" id="multipageUpgrade" style="display:none">Disponível no plano Empresa. <a href="#" onclick="event.preventDefault(); handleCheckout('empresa');">Fazer upgrade</a></p>
         </div>
       </div>
 
@@ -338,6 +339,7 @@
           <ul>
             <li>✓ Tudo do Pro</li>
             <li>✓ Sites salvos e publicados ilimitados</li>
+            <li>✓ Páginas separadas no menu (ex: só Produtos)</li>
             <li>✓ Sem o selo "Feito com SiteGen"</li>
             <li>✓ Suporte prioritário</li>
             <li>✓ Equipe: admin + 4 pessoas</li>
@@ -387,7 +389,7 @@
             <ul>
               <li><strong>Grátis:</strong> gera 1 site para testar, sem salvar e sem baixar.</li>
               <li><strong>Pro:</strong> gerações ilimitadas, até 5 sites salvos, editor, logo, download e publicação.</li>
-              <li><strong>Empresa:</strong> tudo do Pro, sites ilimitados, sem o selo "Feito com SiteGen" e equipe de até 4 pessoas.</li>
+              <li><strong>Empresa:</strong> tudo do Pro, sites ilimitados, sem o selo "Feito com SiteGen", páginas separadas no menu e equipe de até 4 pessoas.</li>
             </ul>
             Os planos pagos podem ser mensais ou anuais. O anual tem 2 meses grátis.
           </div>
@@ -585,7 +587,7 @@
   <!-- TOAST -->
   <div class="toast" id="toast"></div>
 
-  <script src="frontend/js/app.js?v=26"></script>
+  <script src="frontend/js/app.js?v=27"></script>
   <!--Start of Tawk.to Script-->
   <script type="text/javascript">
   var Tawk_API=Tawk_API||{}, Tawk_LoadStart=new Date();
