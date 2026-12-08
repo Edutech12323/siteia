@@ -934,13 +934,87 @@ function applySEO(html, { indexable, url, fallbackTitle }) {
   return root.toString();
 }
 
+// ── Carrinho (Empresa): o formulário do site manda as quantidades para cá ──
+// Os nomes e preços vêm do site salvo no banco, nunca do visitante.
+function parseBRL(s) {
+  const t = String(s || '').replace(/[^\d,.]/g, '');
+  if (!t) return null;
+  const n = Number(t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t);
+  return Number.isFinite(n) ? n : null;
+}
+const brl = (n) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const cleanText = (s, max) => String(s || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+
+// Aponta o formulário do carrinho para /nome/pedido e diz se o site tem carrinho
+function prepareCart(html, slug) {
+  if (!html.includes('data-sg-cart')) return { html, hasCart: false };
+  const root = parseHTML(html, { comment: true });
+  const form = root.querySelector('form[data-sg-cart]');
+  if (!form) return { html, hasCart: false };
+  form.setAttribute('action', `/${slug}/pedido`);
+  form.setAttribute('method', 'get');
+  form.setAttribute('target', '_blank');
+  return { html: root.toString(), hasCart: true };
+}
+
+const CART_MSG_PAGE = (msg, slug) => `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pedido</title></head><body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#f4f4f4;color:#111;font-family:system-ui,sans-serif;text-align:center;padding:20px"><div><h1 style="font-size:22px">${msg}</h1><p><a href="/${slug}#produtos" style="color:#111">← Voltar aos produtos</a></p></div></body></html>`;
+
+app.get('/:slug/pedido', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.set('Content-Security-Policy', "sandbox allow-popups allow-popups-to-escape-sandbox; default-src 'none'; style-src 'unsafe-inline'");
+  const slug = String(req.params.slug || '').toLowerCase();
+  if (!SLUG_RE.test(slug)) return res.status(404).type('html').send(OFFLINE_PAGE);
+  try {
+    const site = (await pool.query('SELECT user_id, html FROM sites WHERE slug = $1 AND published = TRUE', [slug])).rows[0];
+    if (!site) return res.status(404).type('html').send(OFFLINE_PAGE);
+    const ctx = await getContext(site.user_id);
+    if (!ctx || ctx.plan !== 'empresa') return res.redirect(302, `/${slug}`);
+
+    const root  = parseHTML(site.html, { comment: true });
+    const form  = root.querySelector('form[data-sg-cart]');
+    let phone   = String(form?.getAttribute('data-sg-phone') || '').replace(/\D/g, '');
+    if (phone.length === 10 || phone.length === 11) phone = '55' + phone;
+    if (!/^\d{12,13}$/.test(phone)) return res.type('html').send(CART_MSG_PAGE('O pedido pelo WhatsApp não está configurado.', slug));
+
+    const lines = [];
+    let total = 0;
+    root.querySelectorAll('[data-sg-product][data-sg-pid]').forEach(card => {
+      const pid = card.getAttribute('data-sg-pid');
+      if (!/^\d{1,4}$/.test(pid)) return;
+      const qty = Math.min(99, Math.max(0, parseInt(req.query['q' + pid], 10) || 0));
+      if (!qty) return;
+      const name  = cleanText(card.querySelector('h3')?.text, 80) || 'Produto';
+      const price = parseBRL(card.querySelector('strong')?.text);
+      if (price !== null) {
+        total += price * qty;
+        lines.push(`${qty}x ${name} — ${brl(price * qty)}`);
+      } else {
+        lines.push(`${qty}x ${name}`);
+      }
+    });
+    if (!lines.length) return res.type('html').send(CART_MSG_PAGE('Escolha a quantidade de pelo menos 1 produto.', slug));
+
+    const nome = cleanText(req.query.nome, 60);
+    const obs  = cleanText(req.query.obs, 300);
+    let msg = `Olá! Quero fazer um pedido:\n\n${lines.join('\n')}`;
+    if (total > 0) msg += `\n\n*Total: ${brl(total)}*`;
+    if (nome) msg += `\n\nNome: ${nome}`;
+    if (obs)  msg += `\nObs: ${obs}`;
+    res.redirect(302, `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`);
+  } catch (err) {
+    console.error('Cart error:', err.message);
+    res.status(500).type('html').send(OFFLINE_PAGE);
+  }
+});
+
 // Link antigo (/s/nome) continua funcionando; o novo é só /nome (registrado no fim)
 app.get('/s/:slug', servePublicSite);
 
 async function servePublicSite(req, res) {
-  // Sandbox: a página não roda scripts nem envia formulários (evita golpe e roubo de dados)
-  res.set('Content-Security-Policy',
-    "sandbox allow-popups allow-popups-to-escape-sandbox; default-src 'none'; img-src data: https:; style-src 'unsafe-inline' https:; font-src data: https:; media-src https:; frame-src https://www.google.com https://www.youtube.com");
+  // Sandbox: a página não roda scripts nem envia formulários (evita golpe e roubo de dados).
+  // Só o carrinho do plano Empresa pode enviar, e só para o próprio SiteGen (/nome/pedido).
+  const CSP_BASE = "default-src 'none'; img-src data: https:; style-src 'unsafe-inline' https:; font-src data: https:; media-src https:; frame-src https://www.google.com https://www.youtube.com";
+  res.set('Content-Security-Policy', `sandbox allow-popups allow-popups-to-escape-sandbox; ${CSP_BASE}`);
   res.set('Cache-Control', 'public, max-age=60');
   res.type('html');
 
@@ -959,6 +1033,7 @@ async function servePublicSite(req, res) {
     if (page) {
       // Página de uma parte só (ex: /nome/produtos)
       if (!canMultipage) return res.redirect(302, `/${slug}#${encodeURIComponent(page)}`);
+      if (page.toLowerCase() === 'pedido') return res.redirect(302, `/${slug}`);
       if (!PAGE_RE.test(page)) return res.status(404).send(OFFLINE_PAGE);
       html = buildSectionPage(html, slug, page);
       if (!html) return res.redirect(302, `/${slug}`);   // parte não existe: volta ao site
@@ -967,9 +1042,19 @@ async function servePublicSite(req, res) {
     }
 
     const isEmpresa = ctx.plan === 'empresa';
-    const url = `https://${req.get('host')}/${slug}${page ? '/' + page : ''}`;
+    const rawHost = String(req.get('host') || '');
+    const host = /^[a-z0-9.-]+(:\d+)?$/i.test(rawHost) ? rawHost : 'sitegen.up.railway.app';
+    const url = `https://${host}/${slug}${page ? '/' + page : ''}`;
     try { html = applySEO(html, { indexable: isEmpresa, url, fallbackTitle: site.title }); }
     catch (err) { console.error('SEO error:', err.message); }
+    if (isEmpresa) {
+      const cart = prepareCart(html, slug);
+      html = cart.html;
+      if (cart.hasCart) {
+        res.set('Content-Security-Policy',
+          `sandbox allow-popups allow-popups-to-escape-sandbox allow-forms; ${CSP_BASE}; form-action 'self' https://${host} https://wa.me https://api.whatsapp.com`);
+      }
+    }
     countVisit(req, site.id);
     res.send(openLinksInNewTab(html));
   } catch (err) {

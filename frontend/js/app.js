@@ -1029,11 +1029,14 @@ async function addProduct() {
     body.appendChild(priceEl);
     card.append(img, body);
 
-    // Empresa com WhatsApp preenchido: já põe o botão de pedido
-    const phone = getOrderPhone();
-    if (getUserPlan() === 'empresa' && phone) addOrderButton(doc, card, phone);
-
     getProductsGrid(doc).appendChild(card);
+
+    // Empresa: com carrinho, ganha quantidade; sem carrinho, botão de pedir
+    const phone = getOrderPhone();
+    if (getUserPlan() === 'empresa') {
+      if (siteHasCart(doc)) addQtyInput(doc, card);
+      else if (phone) addOrderButton(doc, card, phone);
+    }
     card.scrollIntoView({ behavior: 'smooth', block: 'center' });
 
     ['prodName', 'prodPrice', 'prodDesc', 'prodPhoto'].forEach(id => { document.getElementById(id).value = ''; });
@@ -1080,6 +1083,7 @@ function addOrderButtonsToAll() {
   if (getUserPlan() !== 'empresa') { handleCheckout('empresa'); return; }
   const doc = document.getElementById('editorFrame').contentDocument;
   if (!doc) return;
+  if (siteHasCart(doc)) { showToast('O carrinho está ligado: ele já manda o pedido pelo WhatsApp.'); return; }
   const phone = getOrderPhone();
   if (!phone) { showToast('Digite o WhatsApp com DDD. Ex: (41) 99705-5012'); return; }
   const cards = doc.querySelectorAll('[data-sg-product]');
@@ -1093,6 +1097,119 @@ function addOrderButtonsToAll() {
   showToast(added ? `Botão posto em ${added} produto(s)! Clique em Salvar. ✓` : 'Todos os produtos já têm o botão.', 4500);
 }
 
+// ═════════════════════════════════════════════
+//   CARRINHO (só Empresa): quantidade em cada produto + "Finalizar pedido"
+//   O site publicado não roda código: o formulário manda as quantidades
+//   para o servidor, que monta a lista e abre o WhatsApp.
+// ═════════════════════════════════════════════
+function nextProductId(doc) {
+  let max = 0;
+  doc.querySelectorAll('[data-sg-pid]').forEach(c => { max = Math.max(max, Number(c.getAttribute('data-sg-pid')) || 0); });
+  return max + 1;
+}
+
+function addQtyInput(doc, card) {
+  if (!card.getAttribute('data-sg-pid')) card.setAttribute('data-sg-pid', String(nextProductId(doc)));
+  if (card.querySelector('[data-sg-qty]')) return;
+  const label = doc.createElement('label');
+  label.setAttribute('data-sg-qty', '');
+  label.style.cssText = 'display:flex;align-items:center;gap:8px;margin-top:10px;font-size:14px;font-weight:600;';
+  label.append('Quantidade');
+  const input = doc.createElement('input');
+  input.type = 'number';
+  input.name = 'q' + card.getAttribute('data-sg-pid');
+  input.setAttribute('form', 'sg-cart');
+  input.min = '0';
+  input.max = '99';
+  input.value = '0';
+  input.setAttribute('inputmode', 'numeric');
+  input.style.cssText = 'width:74px;padding:8px 10px;border:1px solid rgba(127,127,127,.5);border-radius:8px;font-size:16px;background:#fff;color:#111;';
+  label.appendChild(input);
+  (card.querySelector('h3')?.parentNode || card).appendChild(label);
+}
+
+function buildCartBox(doc, phone) {
+  const box = doc.createElement('div');
+  box.setAttribute('data-sg-cartbox', '');
+  box.id = 'sg-cart-box';
+  box.style.cssText = 'max-width:1100px;margin:32px auto 0;padding:22px;border:2px solid #25D366;border-radius:16px;';
+  const h = doc.createElement('h3');
+  h.textContent = '🛒 Finalizar pedido';
+  h.style.cssText = 'margin:0 0 6px;font-size:22px;';
+  const p = doc.createElement('p');
+  p.textContent = 'Escolha as quantidades nos produtos acima e envie tudo junto pelo WhatsApp.';
+  p.style.cssText = 'margin:0 0 14px;opacity:.8;';
+
+  const form = doc.createElement('form');
+  form.setAttribute('data-sg-cart', '');
+  form.id = 'sg-cart';
+  form.setAttribute('data-sg-phone', phone);
+  form.method = 'get';
+  form.action = 'pedido';
+  form.target = '_blank';
+  form.style.cssText = 'display:flex;flex-wrap:wrap;gap:10px;';
+  const field = (name, ph, max) => {
+    const i = doc.createElement('input');
+    i.name = name; i.placeholder = ph; i.maxLength = max;
+    i.style.cssText = 'flex:1;min-width:200px;padding:12px;border:1px solid rgba(127,127,127,.5);border-radius:10px;font-size:15px;background:#fff;color:#111;';
+    return i;
+  };
+  const send = doc.createElement('button');
+  send.type = 'submit';
+  send.textContent = 'Enviar pedido no WhatsApp';
+  send.style.cssText = 'background:#25D366;color:#fff;border:none;border-radius:10px;padding:12px 20px;font-size:16px;font-weight:800;cursor:pointer;';
+  form.append(field('nome', 'Seu nome', 60), field('obs', 'Observação: endereço, horário, sabor...', 300), send);
+  box.append(h, p, form);
+
+  // Botão fixo para chegar no carrinho de qualquer parte do site
+  const fab = doc.createElement('a');
+  fab.setAttribute('data-sg-cartlink', '');
+  fab.href = '#sg-cart-box';
+  fab.textContent = '🛒 Fazer pedido';
+  fab.style.cssText = 'position:fixed;left:16px;bottom:16px;z-index:9998;background:#25D366;color:#fff;padding:12px 18px;border-radius:30px;font-weight:800;text-decoration:none;box-shadow:0 6px 20px rgba(0,0,0,.25);font-family:system-ui,sans-serif;';
+  return { box, fab };
+}
+
+function siteHasCart(doc) { return !!doc.querySelector('form[data-sg-cart]'); }
+
+function toggleCart() {
+  if (getUserPlan() !== 'empresa') { handleCheckout('empresa'); return; }
+  const doc = document.getElementById('editorFrame').contentDocument;
+  if (!doc) return;
+
+  if (siteHasCart(doc)) {
+    if (!confirm('Desligar o carrinho? Os campos de quantidade e o "Finalizar pedido" saem do site.')) return;
+    doc.querySelectorAll('[data-sg-qty], [data-sg-cartbox], [data-sg-cartlink]').forEach(e => e.remove());
+    updateCartButton();
+    showToast('Carrinho desligado. Clique em Salvar.');
+    return;
+  }
+
+  const phone = getOrderPhone();
+  if (!phone) { showToast('Digite o WhatsApp com DDD. Ex: (41) 99705-5012'); return; }
+  const cards = doc.querySelectorAll('[data-sg-product]');
+  if (!cards.length) { showToast('O site ainda não tem produtos. Adicione um primeiro.'); return; }
+
+  // Com carrinho, o botão de pedir 1 produto sai (o carrinho manda tudo junto)
+  doc.querySelectorAll('[data-sg-order]').forEach(e => e.remove());
+  cards.forEach(c => addQtyInput(doc, c));
+  const grid = getProductsGrid(doc);
+  const { box, fab } = buildCartBox(doc, phone);
+  grid.after(box);
+  doc.body.appendChild(fab);
+  box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  updateCartButton();
+  showToast('Carrinho ligado! Clique em Salvar. ✓', 4000);
+}
+
+function updateCartButton() {
+  const btn = document.getElementById('cartToggleBtn');
+  const doc = document.getElementById('editorFrame').contentDocument;
+  if (!btn) return;
+  if (getUserPlan() !== 'empresa') { btn.textContent = '🛒 Carrinho (upgrade)'; return; }
+  btn.textContent = doc && siteHasCart(doc) ? 'Desligar carrinho' : '🛒 Ligar carrinho';
+}
+
 // Ao abrir o editor: libera (Empresa) ou tranca (outros) e preenche o número
 function setupOrderBox() {
   const isEmpresa = getUserPlan() === 'empresa';
@@ -1103,9 +1220,11 @@ function setupOrderBox() {
   document.getElementById('orderBox').classList.toggle('locked', !isEmpresa);
   const doc = document.getElementById('editorFrame').contentDocument;
   if (isEmpresa && doc && !input.value) {
-    const p = findSitePhone(doc);
+    const cartPhone = doc.querySelector('form[data-sg-cart]')?.getAttribute('data-sg-phone') || '';
+    const p = cartPhone || findSitePhone(doc);
     if (p) input.value = p.startsWith('55') ? p.slice(2) : p;
   }
+  updateCartButton();
 }
 
 function removeSelectedProduct() {
@@ -1116,8 +1235,12 @@ function removeSelectedProduct() {
   selectProduct(null);
   selectImage(null);
   card.remove();
-  // Seção vazia sai junto
-  if (section && !section.querySelector('[data-sg-product]')) section.remove();
+  // Seção vazia sai junto (e o botão fixo do carrinho também)
+  if (section && !section.querySelector('[data-sg-product]')) {
+    section.remove();
+    card.ownerDocument.querySelectorAll('[data-sg-cartlink]').forEach(e => e.remove());
+    updateCartButton();
+  }
   showToast('Produto removido. Clique em Salvar para guardar.');
 }
 

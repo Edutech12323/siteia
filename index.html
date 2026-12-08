@@ -13,7 +13,7 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black" />
   <meta name="apple-mobile-web-app-title" content="SiteGen" />
-  <link rel="stylesheet" href="frontend/css/style.css?v=28" />
+  <link rel="stylesheet" href="frontend/css/style.css?v=29" />
 </head>
 <body>
 
@@ -209,8 +209,9 @@
               <span class="order-label">🟢 Botão "Pedir no WhatsApp" <span class="plan-tag">🏢 Empresa</span></span>
               <input id="orderWhats" maxlength="20" inputmode="tel" placeholder="WhatsApp, ex: (41) 99705-5012" aria-label="WhatsApp para pedidos" />
               <button class="btn-outline" id="orderAllBtn" onclick="addOrderButtonsToAll()">Pôr em todos os produtos</button>
+              <button class="btn-primary" id="cartToggleBtn" onclick="toggleCart()">🛒 Ligar carrinho</button>
             </div>
-            <p class="editor-hint" id="orderHint">Com o número preenchido, cada produto novo já ganha o botão. O pedido chega pronto: "Olá! Quero pedir: Pão · R$ 10,00".</p>
+            <p class="editor-hint" id="orderHint"><strong>Um produto:</strong> botão "Pedir no WhatsApp" em cada produto. <strong>Carrinho:</strong> a pessoa escolhe a quantidade de vários produtos e envia tudo junto, com o total.</p>
           </div>
           <p class="editor-hint" id="productHint">O produto entra na seção "Produtos" do site. Depois, clique no nome ou no preço para mudar. Para mudar a foto, clique nela e use "Trocar foto".</p>
         </div>
@@ -350,7 +351,7 @@
             <li>✓ Sites salvos e publicados ilimitados</li>
             <li>✓ Páginas separadas no menu (ex: só Produtos)</li>
             <li>✓ Contador de visitas</li>
-            <li>✓ Botão "Pedir no WhatsApp" nos produtos</li>
+            <li>✓ Carrinho: pedido completo pelo WhatsApp</li>
             <li>✓ Site aparece no Google</li>
             <li>✓ Copiar site com 1 clique</li>
             <li>✓ Sem o selo "Feito com SiteGen"</li>
@@ -600,7 +601,7 @@
   <!-- TOAST -->
   <div class="toast" id="toast"></div>
 
-  <script src="frontend/js/app.js?v=28"></script>
+  <script src="frontend/js/app.js?v=29"></script>
   <!--Start of Tawk.to Script-->
   <script type="text/javascript">
   var Tawk_API=Tawk_API||{}, Tawk_LoadStart=new Date();
