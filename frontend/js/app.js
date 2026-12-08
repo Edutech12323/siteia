@@ -709,6 +709,7 @@ async function openEditor(id) {
     editorSiteId = id;
     document.getElementById('editorTitle').value = data.title;
     renderPublish(data.slug, data.published, data.title);
+    document.getElementById('multipageCheck').checked = !!data.multipage;
     document.getElementById('editorSection').style.display = '';
     loadIntoEditor(data.html);
     document.getElementById('editorSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -889,6 +890,21 @@ function formatPrice(raw) {
   return value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 }
 
+// Põe "Produtos" no menu do site, copiando o estilo dos links que já existem
+function addMenuLink(doc, id, text) {
+  if (doc.querySelector(`a[href="#${id}"]`)) return;
+  const links = doc.querySelectorAll('nav a[href^="#"], header a[href^="#"]');
+  const last  = links[links.length - 1];
+  if (!last || !last.parentNode) return;
+  // Se o link está dentro de um <li>, copia o <li> inteiro
+  const item = last.parentNode.tagName === 'LI' ? last.parentNode : last;
+  const copy = item.cloneNode(true);
+  const a = copy.tagName === 'A' ? copy : copy.querySelector('a');
+  a.setAttribute('href', `#${id}`);
+  a.textContent = text;
+  item.after(copy);
+}
+
 // Acha a seção de produtos do site, ou cria uma antes do rodapé
 function getProductsGrid(doc) {
   let grid = doc.querySelector('[data-sg-products-grid]');
@@ -896,6 +912,8 @@ function getProductsGrid(doc) {
 
   const section = doc.createElement('section');
   section.setAttribute('data-sg-products', '');
+  if (!doc.getElementById('produtos')) section.id = 'produtos';
+  addMenuLink(doc, 'produtos', 'Produtos');
   section.style.cssText = 'padding:56px 20px;';
   const title = doc.createElement('h2');
   title.textContent = 'Produtos';
@@ -1151,7 +1169,11 @@ async function saveEditor(quiet = false) {
     const res = await fetch(`${API_BASE}/sites/${editorSiteId}`, {
       method: 'PUT',
       headers: authHeaders(true),
-      body: JSON.stringify({ html, title: document.getElementById('editorTitle').value }),
+      body: JSON.stringify({
+        html,
+        title: document.getElementById('editorTitle').value,
+        multipage: document.getElementById('multipageCheck').checked,
+      }),
     });
     const data = await res.json();
     if (!res.ok) { showToast(data.error || 'Erro ao salvar.'); return false; }
