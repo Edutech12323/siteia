@@ -100,6 +100,15 @@ async function initDB() {
   // Publicação: link público /s/<slug>
   await pool.query(`ALTER TABLE sites ADD COLUMN IF NOT EXISTS slug TEXT UNIQUE`);
   await pool.query(`ALTER TABLE sites ADD COLUMN IF NOT EXISTS published BOOLEAN NOT NULL DEFAULT FALSE`);
+  // Visitas por dia de cada site publicado
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS site_visits (
+      site_id INT  NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+      day     DATE NOT NULL,
+      count   INT  NOT NULL DEFAULT 0,
+      PRIMARY KEY (site_id, day)
+    )
+  `);
   // Menu abre cada parte do site numa página separada (nova aba)
   await pool.query(`ALTER TABLE sites ADD COLUMN IF NOT EXISTS multipage BOOLEAN NOT NULL DEFAULT FALSE`);
   console.log('✦ Banco de dados pronto');
@@ -661,12 +670,23 @@ function parseSiteId(raw) {
 app.get('/sites', authRequired, async (req, res) => {
   try {
     const user = await requirePaid(req, res); if (!user) return;
+    const isEmpresa = user.plan === 'empresa';
     const r = await pool.query(
-      'SELECT id, title, slug, published, created_at, updated_at FROM sites WHERE user_id = $1 ORDER BY updated_at DESC',
+      `SELECT s.id, s.title, s.slug, s.published, s.created_at, s.updated_at,
+              COALESCE(SUM(v.count), 0)::int AS visits_total,
+              COALESCE(SUM(v.count) FILTER (WHERE v.day >= CURRENT_DATE - 6), 0)::int AS visits_7d,
+              COALESCE(SUM(v.count) FILTER (WHERE v.day = CURRENT_DATE), 0)::int AS visits_today
+         FROM sites s
+         LEFT JOIN site_visits v ON v.site_id = s.id
+        WHERE s.user_id = $1
+        GROUP BY s.id
+        ORDER BY s.updated_at DESC`,
       [user.id]
     );
+    // Visitas só aparecem no plano Empresa
+    const sites = r.rows.map(s => isEmpresa ? s : { ...s, visits_total: null, visits_7d: null, visits_today: null });
     const max = PLAN_FEATURES[user.plan].maxSites;
-    res.json({ sites: r.rows, max: Number.isFinite(max) ? max : null });
+    res.json({ sites, max: Number.isFinite(max) ? max : null, plan: user.plan });
   } catch (err) {
     console.error('List sites error:', err.message);
     res.status(500).json({ error: 'Erro ao listar sites.' });
@@ -710,6 +730,27 @@ app.put('/sites/:id', authRequired, async (req, res) => {
   } catch (err) {
     console.error('Save site error:', err.message);
     res.status(500).json({ error: 'Erro ao salvar site.' });
+  }
+});
+
+// ── POST /sites/:id/duplicate — copia um site (só Empresa) ────────────────
+app.post('/sites/:id/duplicate', authRequired, async (req, res) => {
+  const id = parseSiteId(req.params.id);
+  if (!id) return res.status(400).json({ error: 'Site inválido.' });
+  try {
+    const user = await requirePaid(req, res); if (!user) return;
+    if (user.plan !== 'empresa') return res.status(403).json({ error: 'Copiar site é do plano Empresa.' });
+    const r = await pool.query(
+      `INSERT INTO sites (user_id, title, html, multipage)
+       SELECT user_id, LEFT('Cópia de ' || title, 80), html, multipage FROM sites WHERE id = $1 AND user_id = $2
+       RETURNING id, title`,
+      [id, user.id]
+    );
+    if (!r.rows[0]) return res.status(404).json({ error: 'Site não encontrado.' });
+    res.json(r.rows[0]);
+  } catch (err) {
+    console.error('Duplicate site error:', err.message);
+    res.status(500).json({ error: 'Erro ao copiar o site.' });
   }
 });
 
@@ -849,6 +890,50 @@ function buildSectionPage(html, slug, pageId) {
   return root.toString();
 }
 
+// ── Visitas: conta 1 por abertura, sem contar robôs ──
+const BOT_RE = /bot|crawl|spider|slurp|preview|facebookexternalhit|whatsapp|telegram|curl|wget|python|headless|lighthouse/i;
+function countVisit(req, siteId) {
+  if (BOT_RE.test(req.get('user-agent') || '')) return;
+  pool.query(
+    `INSERT INTO site_visits (site_id, day, count) VALUES ($1, CURRENT_DATE, 1)
+     ON CONFLICT (site_id, day) DO UPDATE SET count = site_visits.count + 1`,
+    [siteId]
+  ).catch(err => console.error('Visit error:', err.message));
+}
+
+// ── Google e WhatsApp: título, descrição e link certos (Empresa) ──
+// Nos outros planos o Google não mostra o site (noindex).
+function applySEO(html, { indexable, url, fallbackTitle }) {
+  const root = parseHTML(html, { comment: true });
+  const head = root.querySelector('head');
+  if (!head) return html;
+  const text = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+  const esc  = (s) => text(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+  head.querySelectorAll('meta[name="robots"]').forEach(m => m.remove());
+  if (!indexable) {
+    head.insertAdjacentHTML('beforeend', '<meta name="robots" content="noindex, nofollow">');
+    return root.toString();
+  }
+
+  const title = text(root.querySelector('title')?.text) || text(fallbackTitle) || 'Site';
+  let desc = head.querySelector('meta[name="description"]')?.getAttribute('content');
+  if (!text(desc)) {
+    const p = root.querySelectorAll('body p').map(e => text(e.text)).find(t => t.length > 40) || title;
+    desc = p.length > 160 ? p.slice(0, 157) + '...' : p;
+    head.insertAdjacentHTML('beforeend', `<meta name="description" content="${esc(desc)}">`);
+  }
+  const add = (sel, tag) => { if (!head.querySelector(sel)) head.insertAdjacentHTML('beforeend', tag); };
+  add('meta[property="og:title"]',       `<meta property="og:title" content="${esc(title)}">`);
+  add('meta[property="og:description"]', `<meta property="og:description" content="${esc(desc)}">`);
+  add('meta[property="og:type"]',        '<meta property="og:type" content="website">');
+  add('meta[property="og:url"]',         `<meta property="og:url" content="${esc(url)}">`);
+  add('meta[name="twitter:card"]',       '<meta name="twitter:card" content="summary">');
+  add('link[rel="canonical"]',           `<link rel="canonical" href="${esc(url)}">`);
+  head.insertAdjacentHTML('beforeend', '<meta name="robots" content="index, follow">');
+  return root.toString();
+}
+
 // Link antigo (/s/nome) continua funcionando; o novo é só /nome (registrado no fim)
 app.get('/s/:slug', servePublicSite);
 
@@ -862,7 +947,7 @@ async function servePublicSite(req, res) {
   const slug = String(req.params.slug || '').toLowerCase();
   if (!SLUG_RE.test(slug)) return res.status(404).send(OFFLINE_PAGE);
   try {
-    const site = (await pool.query('SELECT user_id, html, multipage FROM sites WHERE slug = $1 AND published = TRUE', [slug])).rows[0];
+    const site = (await pool.query('SELECT id, user_id, title, html, multipage FROM sites WHERE slug = $1 AND published = TRUE', [slug])).rows[0];
     if (!site) return res.status(404).send(OFFLINE_PAGE);
     // Só fica no ar enquanto o dono tiver plano pago
     const ctx = await getContext(site.user_id);
@@ -880,6 +965,12 @@ async function servePublicSite(req, res) {
     } else if (site.multipage && canMultipage) {
       html = menuToPages(html, slug);
     }
+
+    const isEmpresa = ctx.plan === 'empresa';
+    const url = `https://${req.get('host')}/${slug}${page ? '/' + page : ''}`;
+    try { html = applySEO(html, { indexable: isEmpresa, url, fallbackTitle: site.title }); }
+    catch (err) { console.error('SEO error:', err.message); }
+    countVisit(req, site.id);
     res.send(openLinksInNewTab(html));
   } catch (err) {
     console.error('Public site error:', err.message);

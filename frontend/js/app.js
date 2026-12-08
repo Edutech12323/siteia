@@ -673,14 +673,53 @@ async function loadMySites() {
       delBtn.className = 'btn-outline';
       delBtn.textContent = 'Excluir';
       delBtn.onclick = () => deleteSite(site.id, site.title);
-      actions.append(editBtn, delBtn);
+      const isEmpresa = data.plan === 'empresa';
+      if (isEmpresa) {
+        const copyBtn = document.createElement('button');
+        copyBtn.className = 'btn-outline';
+        copyBtn.textContent = 'Copiar';
+        copyBtn.onclick = () => duplicateSite(site.id, copyBtn);
+        actions.append(editBtn, copyBtn, delBtn);
+      } else {
+        actions.append(editBtn, delBtn);
+      }
+
+      // Visitas: números no Empresa, cadeado nos outros planos
+      const visits = document.createElement('p');
+      visits.className = 'site-visits';
+      if (isEmpresa) {
+        visits.textContent = site.published
+          ? `👁 ${site.visits_today} hoje · ${site.visits_7d} em 7 dias · ${site.visits_total} no total`
+          : `👁 ${site.visits_total} visitas (publique para contar)`;
+      } else {
+        visits.classList.add('locked');
+        visits.append('🔒 Contador de visitas no ');
+        const up = document.createElement('a');
+        up.href = '#';
+        up.textContent = 'plano Empresa';
+        up.onclick = (e) => { e.preventDefault(); handleCheckout('empresa'); };
+        visits.appendChild(up);
+      }
 
       card.append(title, date);
       if (live) card.appendChild(live);
+      card.appendChild(visits);
       card.appendChild(actions);
       grid.appendChild(card);
     });
   } catch { section.style.display = 'none'; }
+}
+
+async function duplicateSite(id, btn) {
+  btn.disabled = true;
+  try {
+    const res  = await fetch(`${API_BASE}/sites/${id}/duplicate`, { method: 'POST', headers: authHeaders() });
+    const data = await res.json();
+    if (!res.ok) { showToast(data.error || 'Erro ao copiar.'); return; }
+    showToast(`Copiado: "${data.title}" ✓`);
+    loadMySites();
+  } catch { showToast('Erro ao conectar com o servidor.'); }
+  finally { btn.disabled = false; }
 }
 
 async function deleteSite(id, title) {
@@ -707,6 +746,7 @@ async function openEditor(id) {
     const data = await res.json();
     if (!res.ok) { showToast(data.error || 'Erro ao abrir site.'); return; }
     editorSiteId = id;
+    document.getElementById('orderWhats').value = '';   // outro site: busca o número de novo
     document.getElementById('editorTitle').value = data.title;
     renderPublish(data.slug, data.published, data.title);
     // Páginas separadas: só no plano Empresa
@@ -735,6 +775,7 @@ function loadIntoEditor(html) {
     doc.designMode = 'on';     // deixa clicar e digitar em qualquer texto
     selectImage(null);
     lastRange = null;
+    setupOrderBox();
     // Clicar numa foto seleciona ela
     selectProduct(null);
     doc.addEventListener('click', (e) => {
@@ -988,6 +1029,10 @@ async function addProduct() {
     body.appendChild(priceEl);
     card.append(img, body);
 
+    // Empresa com WhatsApp preenchido: já põe o botão de pedido
+    const phone = getOrderPhone();
+    if (getUserPlan() === 'empresa' && phone) addOrderButton(doc, card, phone);
+
     getProductsGrid(doc).appendChild(card);
     card.scrollIntoView({ behavior: 'smooth', block: 'center' });
 
@@ -995,6 +1040,72 @@ async function addProduct() {
     document.getElementById('prodPhotoLabel').textContent = 'Foto (opcional)';
     showToast(file ? 'Produto adicionado! Clique em Salvar. ✓' : 'Produto adicionado! Clique na foto cinza para trocar. ✓', 4500);
   } finally { btn.disabled = false; }
+}
+
+// ═════════════════════════════════════════════
+//   PEDIR NO WHATSAPP (só Empresa)
+// ═════════════════════════════════════════════
+// "(41) 99705-5012" -> "5541997055012"
+function normalizePhone(raw) {
+  let d = String(raw || '').replace(/\D/g, '');
+  if (d.length === 10 || d.length === 11) d = '55' + d;
+  return /^\d{12,13}$/.test(d) ? d : null;
+}
+function getOrderPhone() { return normalizePhone(document.getElementById('orderWhats').value); }
+
+// Acha um WhatsApp que já está no site (wa.me/...) para preencher sozinho
+function findSitePhone(doc) {
+  const a = doc.querySelector('a[href*="wa.me/"], a[href*="api.whatsapp.com"]');
+  const m = a && a.getAttribute('href').match(/(?:wa\.me\/|phone=)(\d{10,13})/);
+  return m ? m[1] : '';
+}
+
+function addOrderButton(doc, card, phone) {
+  if (card.querySelector('[data-sg-order]')) return;
+  const name  = card.querySelector('h3')?.textContent.trim() || 'este produto';
+  const price = card.querySelector('strong')?.textContent.trim() || '';
+  const msg   = `Olá! Quero pedir: ${name}${price ? ' · ' + price : ''}`;
+  const a = doc.createElement('a');
+  a.setAttribute('data-sg-order', '');
+  a.href = `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`;
+  a.target = '_blank';
+  a.rel = 'noopener';
+  a.textContent = 'Pedir no WhatsApp';
+  a.style.cssText = 'display:block;margin-top:10px;background:#25D366;color:#fff;text-align:center;padding:10px 12px;border-radius:10px;font-weight:700;text-decoration:none;font-size:15px;';
+  const body = card.querySelector('h3')?.parentNode || card;
+  body.appendChild(a);
+}
+
+function addOrderButtonsToAll() {
+  if (getUserPlan() !== 'empresa') { handleCheckout('empresa'); return; }
+  const doc = document.getElementById('editorFrame').contentDocument;
+  if (!doc) return;
+  const phone = getOrderPhone();
+  if (!phone) { showToast('Digite o WhatsApp com DDD. Ex: (41) 99705-5012'); return; }
+  const cards = doc.querySelectorAll('[data-sg-product]');
+  if (!cards.length) { showToast('O site ainda não tem produtos. Adicione um primeiro.'); return; }
+  let added = 0;
+  cards.forEach(c => {
+    if (c.querySelector('[data-sg-order]')) return;
+    addOrderButton(doc, c, phone);
+    added++;
+  });
+  showToast(added ? `Botão posto em ${added} produto(s)! Clique em Salvar. ✓` : 'Todos os produtos já têm o botão.', 4500);
+}
+
+// Ao abrir o editor: libera (Empresa) ou tranca (outros) e preenche o número
+function setupOrderBox() {
+  const isEmpresa = getUserPlan() === 'empresa';
+  const input = document.getElementById('orderWhats');
+  const btn   = document.getElementById('orderAllBtn');
+  input.disabled = !isEmpresa;
+  btn.textContent = isEmpresa ? 'Pôr em todos os produtos' : 'Fazer upgrade';
+  document.getElementById('orderBox').classList.toggle('locked', !isEmpresa);
+  const doc = document.getElementById('editorFrame').contentDocument;
+  if (isEmpresa && doc && !input.value) {
+    const p = findSitePhone(doc);
+    if (p) input.value = p.startsWith('55') ? p.slice(2) : p;
+  }
 }
 
 function removeSelectedProduct() {
