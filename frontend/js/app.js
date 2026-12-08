@@ -399,6 +399,7 @@ async function changePassword() {
     const res  = await fetch(`${API_BASE}/me/password`, { method: 'POST', headers: authHeaders(true), body: JSON.stringify({ code, password: p1 }) });
     const data = await res.json();
     if (!res.ok) { showModalMsg(data.error || 'Erro ao trocar a senha.'); return; }
+    if (data.token) setToken(data.token);   // este aparelho continua logado
     resetPasswordForm();
     showModalMsg('Senha trocada! Use a senha nova no próximo login. ✓', 'success');
   } catch { showModalMsg('Erro ao conectar com o servidor.'); }

@@ -18,6 +18,12 @@ const multer      = require('multer');
 const crypto      = require('crypto');
 const { parse: parseHTML } = require('node-html-parser');
 
+// Sem senha forte do login, a API não liga (evita login falso)
+if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
+  console.error('JWT_SECRET ausente ou curto (mínimo 32 caracteres). Corrija nas Variables do Railway.');
+  process.exit(1);
+}
+
 const app    = express();
 const PORT   = process.env.PORT || 3001;
 // Railway fica na frente da API: usa o IP real do visitante nos limites
@@ -29,7 +35,9 @@ const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 2 * 1024 * 1024 },
   fileFilter: (req, file, cb) => {
-    if (!file.mimetype.startsWith('image/')) return cb(new Error('Apenas imagens.'));
+    // Só estes tipos (SVG pode levar código escondido)
+    if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.mimetype))
+      return cb(new Error('Use uma imagem PNG, JPG, WEBP ou GIF.'));
     cb(null, true);
   },
 });
@@ -95,6 +103,8 @@ async function initDB() {
       tries      INT NOT NULL DEFAULT 0
     )
   `);
+  // Versão do login: sobe quando a senha muda (derruba logins antigos)
+  await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INT NOT NULL DEFAULT 0`);
   // Foto de perfil (imagem pequena em base64, ~10 KB)
   await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar TEXT`);
   // Publicação: link público /s/<slug>
@@ -203,12 +213,10 @@ app.use(helmet({ contentSecurityPolicy: false }));
 
 // ── CORS ──────────────────────────────────────────────────────────────────
 app.use(cors({
-  origin: [
-    'http://localhost:5500',
-    'http://127.0.0.1:5500',
-    'https://edutech12323.github.io',
-    'null',
-  ],
+  // Só o site do SiteGen pode chamar a API. Testes locais só fora da produção.
+  origin: process.env.NODE_ENV === 'production'
+    ? ['https://edutech12323.github.io']
+    : ['https://edutech12323.github.io', 'http://localhost:5500', 'http://127.0.0.1:5500'],
   methods: ['GET', 'POST', 'PUT', 'DELETE'],
   allowedHeaders: ['Content-Type', 'Authorization'],
 }));
@@ -300,19 +308,33 @@ const generateLimiter = rateLimit({
 app.use(globalLimiter);
 
 // ── Middleware JWT ────────────────────────────────────────────────────────
-function authOptional(req, res, next) {
-  const header = req.headers['authorization'];
-  if (!header || !header.startsWith('Bearer ')) { req.user = null; return next(); }
-  try { req.user = jwt.verify(header.slice(7), process.env.JWT_SECRET); }
+// Login vale 7 dias. "tv" = versão do login: muda quando a senha muda,
+// e aí todos os logins antigos (em outros aparelhos) param de valer.
+function signToken(user) {
+  return jwt.sign(
+    { id: user.id, email: user.email, tv: user.token_version || 0 },
+    process.env.JWT_SECRET,
+    { expiresIn: '7d', algorithm: 'HS256' }
+  );
+}
+async function checkToken(header) {
+  if (!header || !header.startsWith('Bearer ')) return null;
+  const payload = jwt.verify(header.slice(7), process.env.JWT_SECRET, { algorithms: ['HS256'] });
+  const row = (await pool.query('SELECT token_version FROM users WHERE id = $1', [payload.id])).rows[0];
+  if (!row || (row.token_version || 0) !== (payload.tv || 0)) return null;   // conta apagada ou senha trocada
+  return payload;
+}
+async function authOptional(req, res, next) {
+  try { req.user = await checkToken(req.headers['authorization']); }
   catch { req.user = null; }
   next();
 }
-function authRequired(req, res, next) {
-  const header = req.headers['authorization'];
-  if (!header || !header.startsWith('Bearer '))
-    return res.status(401).json({ error: 'Token não fornecido.' });
-  try { req.user = jwt.verify(header.slice(7), process.env.JWT_SECRET); next(); }
-  catch { return res.status(401).json({ error: 'Token inválido ou expirado.' }); }
+async function authRequired(req, res, next) {
+  try {
+    req.user = await checkToken(req.headers['authorization']);
+    if (!req.user) return res.status(401).json({ error: 'Sessão expirada. Entre de novo.' });
+    next();
+  } catch { return res.status(401).json({ error: 'Sessão expirada. Entre de novo.' }); }
 }
 
 // ── Sanitização de prompt ─────────────────────────────────────────────────
@@ -350,7 +372,7 @@ app.post('/auth/register', authLimiter, async (req, res) => {
       [id, safeName, normalizedEmail, hash, 'free', 0]
     );
 
-    const token = jwt.sign({ id, email: normalizedEmail, plan: 'free' }, process.env.JWT_SECRET, { expiresIn: '7d' });
+    const token = signToken({ id, email: normalizedEmail, token_version: 0 });
     res.status(201).json({ token, user: { name: safeName, email: normalizedEmail, plan: 'free' } });
   } catch (err) {
     console.error('Register error:', err.message);
@@ -372,7 +394,7 @@ app.post('/auth/login', authLimiter, async (req, res) => {
     if (!user || !match) return res.status(401).json({ error: 'Credenciais inválidas.' });
 
     const ctx   = await getContext(user.id);
-    const token = jwt.sign({ id: user.id, email: user.email, plan: ctx.plan }, process.env.JWT_SECRET, { expiresIn: '7d' });
+    const token = signToken(user);
     res.json({ token, user: { name: user.name, email: user.email, plan: ctx.plan, role: ctx.role } });
   } catch (err) {
     console.error('Login error:', err.message);
@@ -451,7 +473,8 @@ app.post('/auth/reset', authLimiter, async (req, res) => {
     if (!row) return res.status(400).json({ error: 'Link expirado ou já usado. Peça outro.' });
 
     const hash = await bcrypt.hash(password, 12);
-    await pool.query('UPDATE users SET hash = $1 WHERE id = $2', [hash, row.user_id]);
+    // Senha nova: todos os logins antigos param de valer
+    await pool.query('UPDATE users SET hash = $1, token_version = token_version + 1 WHERE id = $2', [hash, row.user_id]);
     await pool.query('DELETE FROM password_resets WHERE user_id = $1', [row.user_id]);
     res.json({ message: 'Senha trocada! Agora é só entrar.' });
   } catch (err) {
@@ -1015,6 +1038,9 @@ async function servePublicSite(req, res) {
   // Só o carrinho do plano Empresa pode enviar, e só para o próprio SiteGen (/nome/pedido).
   const CSP_BASE = "default-src 'none'; img-src data: https:; style-src 'unsafe-inline' https:; font-src data: https:; media-src https:; frame-src https://www.google.com https://www.youtube.com";
   res.set('Content-Security-Policy', `sandbox allow-popups allow-popups-to-escape-sandbox; ${CSP_BASE}`);
+  // Site de cliente não pode pedir câmera, microfone, localização nem pagamento
+  res.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
+  res.set('X-Frame-Options', 'SAMEORIGIN');   // não pode ser colocado dentro de outro site (golpe)
   res.set('Cache-Control', 'public, max-age=60');
   res.type('html');
 
@@ -1202,10 +1228,14 @@ app.post('/me/password', authLimiter, authRequired, async (req, res) => {
     }
 
     const hash = await bcrypt.hash(password, 12);
-    await pool.query('UPDATE users SET hash = $1 WHERE id = $2', [hash, req.user.id]);
+    // Senha nova: derruba os outros aparelhos e devolve um login novo para este
+    const updated = (await pool.query(
+      'UPDATE users SET hash = $1, token_version = token_version + 1 WHERE id = $2 RETURNING id, email, token_version',
+      [hash, req.user.id]
+    )).rows[0];
     await pool.query('DELETE FROM password_codes WHERE user_id = $1', [req.user.id]);
     await pool.query('DELETE FROM password_resets WHERE user_id = $1', [req.user.id]);
-    res.json({ message: 'Senha trocada! ✓' });
+    res.json({ message: 'Senha trocada! ✓', token: signToken(updated) });
   } catch (err) {
     console.error('Password change error:', err.message);
     res.status(500).json({ error: 'Erro ao trocar a senha.' });
