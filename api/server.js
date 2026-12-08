@@ -16,6 +16,7 @@ const { Pool }    = require('pg');
 const Stripe      = require('stripe');
 const multer      = require('multer');
 const crypto      = require('crypto');
+const { parse: parseHTML } = require('node-html-parser');
 
 const app    = express();
 const PORT   = process.env.PORT || 3001;
@@ -99,6 +100,8 @@ async function initDB() {
   // Publicação: link público /s/<slug>
   await pool.query(`ALTER TABLE sites ADD COLUMN IF NOT EXISTS slug TEXT UNIQUE`);
   await pool.query(`ALTER TABLE sites ADD COLUMN IF NOT EXISTS published BOOLEAN NOT NULL DEFAULT FALSE`);
+  // Menu abre cada parte do site numa página separada (nova aba)
+  await pool.query(`ALTER TABLE sites ADD COLUMN IF NOT EXISTS multipage BOOLEAN NOT NULL DEFAULT FALSE`);
   console.log('✦ Banco de dados pronto');
 }
 
@@ -584,6 +587,7 @@ REGRAS:
 - Paleta de cores coerente com o negócio
 - Inclua seções: hero, serviços/sobre, contato
 - Meta tags SEO básicas
+- Links para fora do site (WhatsApp, redes sociais, mapas) com target="_blank" rel="noopener"
 - NÃO inclua JavaScript externo
 - Comece com <!DOCTYPE html> e termine com </html>${logoInstrucao}`;
 
@@ -675,7 +679,7 @@ app.get('/sites/:id', authRequired, async (req, res) => {
   if (!id) return res.status(400).json({ error: 'Site inválido.' });
   try {
     const user = await requirePaid(req, res); if (!user) return;
-    const r = await pool.query('SELECT id, title, html, slug, published FROM sites WHERE id = $1 AND user_id = $2', [id, user.id]);
+    const r = await pool.query('SELECT id, title, html, slug, published, multipage FROM sites WHERE id = $1 AND user_id = $2', [id, user.id]);
     if (!r.rows[0]) return res.status(404).json({ error: 'Site não encontrado.' });
     res.json(r.rows[0]);
   } catch (err) {
@@ -689,15 +693,16 @@ app.put('/sites/:id', authRequired, async (req, res) => {
   const id = parseSiteId(req.params.id);
   if (!id) return res.status(400).json({ error: 'Site inválido.' });
   let { html, title } = req.body || {};
+  const multipage = typeof req.body?.multipage === 'boolean' ? req.body.multipage : null;
   if (typeof html !== 'string' || !html.trim()) return res.status(400).json({ error: 'HTML vazio.' });
   try {
     const user = await requirePaid(req, res); if (!user) return;
     html = PLAN_FEATURES[user.plan].branding ? addBranding(html) : removeBranding(html);
     const safeTitle = typeof title === 'string' && title.trim() ? title.trim().slice(0, 80) : null;
     const r = await pool.query(
-      `UPDATE sites SET html = $1, title = COALESCE($2, title), updated_at = NOW()
+      `UPDATE sites SET html = $1, title = COALESCE($2, title), multipage = COALESCE($5, multipage), updated_at = NOW()
        WHERE id = $3 AND user_id = $4 RETURNING id`,
-      [html, safeTitle, id, user.id]
+      [html, safeTitle, id, user.id, multipage]
     );
     if (!r.rows[0]) return res.status(404).json({ error: 'Site não encontrado.' });
     res.json({ ok: true });
@@ -774,6 +779,75 @@ app.post('/sites/:id/unpublish', authRequired, async (req, res) => {
 // ── GET /s/:slug — site publicado (página pública) ────────────────────────
 const OFFLINE_PAGE = '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Site fora do ar</title></head><body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#000;color:#fff;font-family:system-ui,sans-serif;text-align:center"><div><h1 style="font-size:24px">Site fora do ar</h1><p style="color:#888">Este endereço não existe ou foi despublicado.</p></div></body></html>';
 
+// Links para fora do site (WhatsApp, Instagram, mapa...) abrem em aba nova.
+// Links internos (#servicos) continuam no mesmo site.
+function openLinksInNewTab(html) {
+  return html.replace(/<a\b[^>]*>/gi, (tag) => {
+    const href = (tag.match(/\bhref\s*=\s*["']([^"']*)["']/i) || [])[1] || '';
+    if (!/^(https?:)?\/\//i.test(href.trim())) return tag;   // só links externos
+    let t = tag;
+    if (/\btarget\s*=/i.test(t)) t = t.replace(/\btarget\s*=\s*["'][^"']*["']/i, 'target="_blank"');
+    else t = t.replace(/>$/, ' target="_blank">');
+    if (!/\brel\s*=/i.test(t)) t = t.replace(/>$/, ' rel="noopener noreferrer">');
+    return t;
+  });
+}
+
+// ── Páginas separadas: /nome/produtos mostra só a parte "produtos" ──
+const PAGE_RE = /^[a-z0-9][a-z0-9_-]{0,40}$/i;
+const KEEP_TAGS = new Set(['header', 'nav', 'footer', 'style', 'script', 'link', 'meta']);
+
+// Acha o id de cada parte do site (seções com id). A seção de produtos do editor vira "produtos".
+function sectionIds(root) {
+  root.querySelectorAll('[data-sg-products]').forEach(s => { if (!s.getAttribute('id')) s.setAttribute('id', 'produtos'); });
+  return new Set(root.querySelectorAll('[id]').map(e => e.getAttribute('id')));
+}
+
+// Menu: link "#produtos" -> abre "/nome/produtos" numa aba nova
+function menuToPages(html, slug) {
+  const root = parseHTML(html, { comment: true });
+  const ids  = sectionIds(root);
+  root.querySelectorAll('header a[href^="#"], nav a[href^="#"]').forEach(a => {
+    const id = a.getAttribute('href').slice(1);
+    if (!id || !ids.has(id) || !PAGE_RE.test(id)) return;
+    a.setAttribute('href', `/${slug}/${id}`);
+    a.setAttribute('target', '_blank');
+    a.setAttribute('rel', 'noopener');
+  });
+  return root.toString();
+}
+
+// Monta a página de uma parte só: topo + essa parte + rodapé
+function buildSectionPage(html, slug, pageId) {
+  const root = parseHTML(html, { comment: true });
+  sectionIds(root);
+  const target = root.querySelector(`[id="${pageId}"]`);
+  const body   = root.querySelector('body');
+  if (!target || !body || target === body) return null;
+
+  // Sobe até a parte que fica direto dentro do <body> (ou do <main>)
+  let block = target;
+  while (block.parentNode && block.parentNode !== body && block.parentNode.tagName !== 'MAIN') block = block.parentNode;
+  const container = block.parentNode;
+  if (!container) return null;
+
+  const keep = (el) => el === block || KEEP_TAGS.has(String(el.tagName || '').toLowerCase()) ||
+    el.querySelector?.('header, nav, footer') || el.hasAttribute?.('data-sitegen-brand');
+  container.childNodes.filter(n => n.nodeType === 1 && !keep(n)).forEach(n => n.remove());
+  if (container !== body) {
+    body.childNodes.filter(n => n.nodeType === 1 && n !== container && !keep(n)).forEach(n => n.remove());
+  }
+
+  // Links "#outra-parte" voltam para o site principal; o logo/início também
+  root.querySelectorAll('a[href^="#"]').forEach(a => {
+    const id = a.getAttribute('href').slice(1);
+    if (id === pageId) return;
+    a.setAttribute('href', id ? `/${slug}#${id}` : `/${slug}`);
+    a.removeAttribute('target');
+  });
+  return root.toString();
+}
+
 // Link antigo (/s/nome) continua funcionando; o novo é só /nome (registrado no fim)
 app.get('/s/:slug', servePublicSite);
 
@@ -787,12 +861,23 @@ async function servePublicSite(req, res) {
   const slug = String(req.params.slug || '').toLowerCase();
   if (!SLUG_RE.test(slug)) return res.status(404).send(OFFLINE_PAGE);
   try {
-    const site = (await pool.query('SELECT user_id, html FROM sites WHERE slug = $1 AND published = TRUE', [slug])).rows[0];
+    const site = (await pool.query('SELECT user_id, html, multipage FROM sites WHERE slug = $1 AND published = TRUE', [slug])).rows[0];
     if (!site) return res.status(404).send(OFFLINE_PAGE);
     // Só fica no ar enquanto o dono tiver plano pago
     const ctx = await getContext(site.user_id);
     if (!ctx || !(PLAN_FEATURES[ctx.plan]?.maxSites > 0)) return res.status(404).send(OFFLINE_PAGE);
-    res.send(site.html);
+
+    let html = site.html;
+    const page = req.params.page ? String(req.params.page) : null;
+    if (page) {
+      // Página de uma parte só (ex: /nome/produtos)
+      if (!PAGE_RE.test(page)) return res.status(404).send(OFFLINE_PAGE);
+      html = buildSectionPage(html, slug, page);
+      if (!html) return res.redirect(302, `/${slug}`);   // parte não existe: volta ao site
+    } else if (site.multipage) {
+      html = menuToPages(html, slug);
+    }
+    res.send(openLinksInNewTab(html));
   } catch (err) {
     console.error('Public site error:', err.message);
     res.status(500).send(OFFLINE_PAGE);
@@ -824,6 +909,7 @@ REGRAS:
 - Aplique SOMENTE a alteração pedida. Mantenha todo o resto igual.
 - Retorne APENAS o HTML completo (do <!DOCTYPE html> ao </html>)
 - Mantenha os marcadores como __IMG0__, __IMG1__ exatamente como estão
+- Links para fora do site (WhatsApp, redes sociais, mapas) com target="_blank" rel="noopener"
 - NÃO inclua JavaScript externo`;
 
     const result = await callGemini(systemPrompt, `PEDIDO: ${cleanInstruction}\n\nSITE ATUAL:\n${clean}`);
@@ -1323,6 +1409,7 @@ app.get('/plans', (req, res) => {
 
 // ── GET /:slug — link curto do site publicado (depois de todas as rotas) ──
 app.get('/:slug', servePublicSite);
+app.get('/:slug/:page', servePublicSite);   // página separada, ex: /padaria-do-ze/produtos
 
 // ── 404 ───────────────────────────────────────────────────────────────────
 app.use((req, res) => res.status(404).json({ error: 'Rota não encontrada.' }));
