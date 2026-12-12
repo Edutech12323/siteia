@@ -680,7 +680,11 @@ async function loadMySites() {
         copyBtn.className = 'btn-outline';
         copyBtn.textContent = 'Copiar';
         copyBtn.onclick = () => duplicateSite(site.id, copyBtn);
-        actions.append(editBtn, copyBtn, delBtn);
+        const stockBtn = document.createElement('button');
+        stockBtn.className = 'btn-outline';
+        stockBtn.textContent = '📦 Estoque';
+        stockBtn.onclick = () => openStock(site.id);
+        actions.append(editBtn, stockBtn, copyBtn, delBtn);
       } else {
         actions.append(editBtn, delBtn);
       }
@@ -987,6 +991,7 @@ async function addProduct() {
   const name  = document.getElementById('prodName').value.trim();
   const price = formatPrice(document.getElementById('prodPrice').value);
   const desc  = document.getElementById('prodDesc').value.trim();
+  const stock = getUserPlan() === 'empresa' ? parseStock(document.getElementById('prodStock').value) : null;
   const file  = document.getElementById('prodPhoto').files[0];
   if (!name)  { showToast('Escreva o nome do produto.'); return; }
   if (!price) { showToast('Escreva um preço válido. Ex: 29,90'); return; }
@@ -1007,6 +1012,8 @@ async function addProduct() {
     // Monta o card do produto (tudo como texto, nunca como HTML)
     const card = doc.createElement('div');
     card.setAttribute('data-sg-product', '');
+    card.setAttribute('data-sg-pid', String(nextProductId(doc)));
+    if (stock !== null) card.setAttribute('data-sg-stock', String(stock));
     card.style.cssText = 'border:1px solid rgba(127,127,127,.3);border-radius:14px;overflow:hidden;display:flex;flex-direction:column;';
     const img = doc.createElement('img');
     img.src = photo;
@@ -1040,7 +1047,8 @@ async function addProduct() {
     }
     card.scrollIntoView({ behavior: 'smooth', block: 'center' });
 
-    ['prodName', 'prodPrice', 'prodDesc', 'prodPhoto'].forEach(id => { document.getElementById(id).value = ''; });
+    ['prodName', 'prodPrice', 'prodDesc', 'prodStock', 'prodPhoto'].forEach(id => { document.getElementById(id).value = ''; });
+    if (!document.getElementById('stockPanel').hidden) toggleStockPanel(true);   // atualiza a lista
     document.getElementById('prodPhotoLabel').textContent = 'Foto (opcional)';
     showToast(file ? 'Produto adicionado! Clique em Salvar. ✓' : 'Produto adicionado! Clique na foto cinza para trocar. ✓', 4500);
   } finally { btn.disabled = false; }
@@ -1226,6 +1234,76 @@ function setupOrderBox() {
     if (p) input.value = p.startsWith('55') ? p.slice(2) : p;
   }
   updateCartButton();
+
+  // Estoque: só Empresa
+  document.getElementById('prodStock').disabled = !isEmpresa;
+  document.getElementById('stockPanel').hidden = true;
+  if (pendingStockPanel) {
+    pendingStockPanel = false;
+    if (isEmpresa) toggleStockPanel(true);
+  }
+}
+
+// ═════════════════════════════════════════════
+//   ESTOQUE (só Empresa): número fica no card do produto (data-sg-stock)
+// ═════════════════════════════════════════════
+var pendingStockPanel = false;   // aberto pelo botão "Estoque" em Meus sites
+
+function parseStock(raw) {
+  const t = String(raw ?? '').trim();
+  if (t === '') return null;
+  const n = parseInt(t, 10);
+  return Number.isFinite(n) ? Math.min(99999, Math.max(0, n)) : null;
+}
+
+function setCardStock(doc, card, n) {
+  if (!card.getAttribute('data-sg-pid')) card.setAttribute('data-sg-pid', String(nextProductId(doc)));
+  if (n === null) card.removeAttribute('data-sg-stock');
+  else card.setAttribute('data-sg-stock', String(n));
+}
+
+function toggleStockPanel(forceOpen) {
+  if (getUserPlan() !== 'empresa') { handleCheckout('empresa'); return; }
+  const panel = document.getElementById('stockPanel');
+  if (!forceOpen && !panel.hidden) { panel.hidden = true; return; }
+  const doc = document.getElementById('editorFrame').contentDocument;
+  if (!doc) return;
+  const cards = doc.querySelectorAll('[data-sg-product]');
+  if (!cards.length) { showToast('O site ainda não tem produtos. Adicione um primeiro.'); return; }
+
+  const list = document.getElementById('stockList');
+  list.innerHTML = '';
+  cards.forEach(card => {
+    const row = document.createElement('label');
+    row.className = 'stock-row';
+    const name = document.createElement('span');
+    name.className = 'stock-name';
+    name.textContent = card.querySelector('h3')?.textContent.trim() || 'Produto';   // texto, nunca HTML
+    const price = document.createElement('span');
+    price.className = 'stock-price';
+    price.textContent = card.querySelector('strong')?.textContent.trim() || '';
+    const input = document.createElement('input');
+    input.type = 'number';
+    input.min = '0';
+    input.max = '99999';
+    input.placeholder = 'sem controle';
+    input.value = card.getAttribute('data-sg-stock') ?? '';
+    input.oninput = () => {
+      const n = parseStock(input.value);
+      setCardStock(doc, card, n);
+      row.classList.toggle('out', n === 0);
+    };
+    row.classList.toggle('out', parseStock(input.value) === 0);
+    row.append(name, price, input);
+    list.appendChild(row);
+  });
+  panel.hidden = false;
+  panel.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+function openStock(siteId) {
+  pendingStockPanel = true;
+  openEditor(siteId);
 }
 
 function removeSelectedProduct() {

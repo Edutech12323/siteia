@@ -980,6 +980,38 @@ function prepareCart(html, slug) {
   return { html: root.toString(), hasCart: true };
 }
 
+// ── Estoque (Empresa): data-sg-stock no card do produto ──
+// Vazio = sem controle. 0 = esgotado. 1 a 5 = "Restam N".
+function readStock(card) {
+  const raw = card.getAttribute('data-sg-stock');
+  if (raw === undefined || raw === null || raw === '') return null;
+  const n = parseInt(raw, 10);
+  return Number.isFinite(n) ? Math.max(0, n) : null;
+}
+
+function applyStock(html) {
+  if (!html.includes('data-sg-stock')) return html;
+  const root = parseHTML(html, { comment: true });
+  const badge = (text, bg) =>
+    `<span data-sg-stockbadge style="display:inline-block;align-self:flex-start;background:${bg};color:#fff;font:700 12px system-ui,sans-serif;padding:3px 10px;border-radius:20px;margin-bottom:4px">${text}</span>`;
+  root.querySelectorAll('[data-sg-product][data-sg-stock]').forEach(card => {
+    const n = readStock(card);
+    if (n === null) return;
+    const body = card.querySelector('h3')?.parentNode || card;
+    const qty  = card.querySelector('input[name^="q"]');
+    if (n === 0) {
+      card.setAttribute('style', (card.getAttribute('style') || '') + ';opacity:.6;');
+      body.insertAdjacentHTML('afterbegin', badge('Esgotado', '#dc2626'));
+      card.querySelectorAll('[data-sg-order]').forEach(a => a.remove());
+      if (qty) { qty.setAttribute('disabled', ''); qty.setAttribute('max', '0'); qty.setAttribute('value', '0'); }
+    } else {
+      if (n <= 5) body.insertAdjacentHTML('afterbegin', badge(`Restam ${n}`, '#ea580c'));
+      if (qty) qty.setAttribute('max', String(Math.min(99, n)));
+    }
+  });
+  return root.toString();
+}
+
 const CART_MSG_PAGE = (msg, slug) => `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pedido</title></head><body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#f4f4f4;color:#111;font-family:system-ui,sans-serif;text-align:center;padding:20px"><div><h1 style="font-size:22px">${msg}</h1><p><a href="/${slug}#produtos" style="color:#111">← Voltar aos produtos</a></p></div></body></html>`;
 
 app.get('/:slug/pedido', async (req, res) => {
@@ -1000,6 +1032,7 @@ app.get('/:slug/pedido', async (req, res) => {
     if (!/^\d{12,13}$/.test(phone)) return res.type('html').send(CART_MSG_PAGE('O pedido pelo WhatsApp não está configurado.', slug));
 
     const lines = [];
+    const stockErrors = [];
     let total = 0;
     root.querySelectorAll('[data-sg-product][data-sg-pid]').forEach(card => {
       const pid = card.getAttribute('data-sg-pid');
@@ -1007,6 +1040,12 @@ app.get('/:slug/pedido', async (req, res) => {
       const qty = Math.min(99, Math.max(0, parseInt(req.query['q' + pid], 10) || 0));
       if (!qty) return;
       const name  = cleanText(card.querySelector('h3')?.text, 80) || 'Produto';
+      // Estoque: não deixa pedir mais do que tem
+      const stock = readStock(card);
+      if (stock !== null && qty > stock) {
+        stockErrors.push(stock === 0 ? `${name} está esgotado.` : `Só temos ${stock} de ${name}.`);
+        return;
+      }
       const price = parseBRL(card.querySelector('strong')?.text);
       if (price !== null) {
         total += price * qty;
@@ -1015,6 +1054,10 @@ app.get('/:slug/pedido', async (req, res) => {
         lines.push(`${qty}x ${name}`);
       }
     });
+    if (stockErrors.length) {
+      const list = stockErrors.map(e => e.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))).join('<br>');
+      return res.type('html').send(CART_MSG_PAGE(`Ops! ${list}<br><small style="font-weight:400">Volte e diminua a quantidade.</small>`, slug));
+    }
     if (!lines.length) return res.type('html').send(CART_MSG_PAGE('Escolha a quantidade de pelo menos 1 produto.', slug));
 
     const nome = cleanText(req.query.nome, 60);
@@ -1068,6 +1111,9 @@ async function servePublicSite(req, res) {
     }
 
     const isEmpresa = ctx.plan === 'empresa';
+    if (isEmpresa) {
+      try { html = applyStock(html); } catch (err) { console.error('Stock error:', err.message); }
+    }
     const rawHost = String(req.get('host') || '');
     const host = /^[a-z0-9.-]+(:\d+)?$/i.test(rawHost) ? rawHost : 'sitegen.up.railway.app';
     const url = `https://${host}/${slug}${page ? '/' + page : ''}`;

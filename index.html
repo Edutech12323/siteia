@@ -13,7 +13,7 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black" />
   <meta name="apple-mobile-web-app-title" content="SiteGen" />
-  <link rel="stylesheet" href="frontend/css/style.css?v=30" />
+  <link rel="stylesheet" href="frontend/css/style.css?v=31" />
 </head>
 <body>
 
@@ -194,6 +194,7 @@
             <input id="prodName" maxlength="80" placeholder="Nome do produto" aria-label="Nome do produto" />
             <input id="prodPrice" maxlength="12" inputmode="decimal" placeholder="Preço (ex: 29,90)" aria-label="Preço" />
             <input id="prodDesc" maxlength="200" placeholder="Descrição (opcional)" aria-label="Descrição" />
+            <input id="prodStock" type="number" min="0" max="99999" inputmode="numeric" placeholder="Estoque 🏢" aria-label="Estoque (plano Empresa)" title="Estoque: só no plano Empresa. Vazio = sem controle." />
             <label class="btn-outline prod-photo-btn">
               📷 <span id="prodPhotoLabel">Foto (opcional)</span>
               <input type="file" id="prodPhoto" accept="image/*" style="display:none" />
@@ -202,6 +203,12 @@
           </div>
           <div class="image-actions" style="margin-top:8px">
             <button class="btn-outline" id="prodRemoveBtn" onclick="removeSelectedProduct()" disabled>Remover produto</button>
+            <button class="btn-outline" id="stockBtn" onclick="toggleStockPanel()">📦 Estoque <span class="plan-tag">🏢 Empresa</span></button>
+          </div>
+          <!-- Estoque (só Empresa) -->
+          <div class="stock-panel" id="stockPanel" hidden>
+            <div class="stock-list" id="stockList"></div>
+            <p class="editor-hint">Vazio = sem controle · <strong>0 = Esgotado</strong> · até 5 mostra "Restam N". O carrinho não deixa pedir mais do que tem. Depois clique em <strong>Salvar</strong>.</p>
           </div>
           <!-- Pedir no WhatsApp (só Empresa) -->
           <div class="order-box" id="orderBox">
@@ -352,6 +359,7 @@
             <li>✓ Páginas separadas no menu (ex: só Produtos)</li>
             <li>✓ Contador de visitas</li>
             <li>✓ Carrinho: pedido completo pelo WhatsApp</li>
+            <li>✓ Controle de estoque nos produtos</li>
             <li>✓ Site aparece no Google</li>
             <li>✓ Copiar site com 1 clique</li>
             <li>✓ Sem o selo "Feito com SiteGen"</li>
@@ -435,6 +443,19 @@
           <summary>O formulário de contato do meu site não envia. Por quê?</summary>
           <div class="faq-answer">
             Por segurança, os sites publicados não enviam formulários. Use um botão de WhatsApp, telefone ou e-mail. Peça à IA no editor: "troca o formulário por um botão de WhatsApp com o número (11) 99999-9999".
+          </div>
+        </details>
+
+        <details class="faq-item">
+          <summary>Como controlo o estoque dos produtos?</summary>
+          <div class="faq-answer">
+            No plano Empresa, abra <strong>Meus sites</strong> e clique em <strong>📦 Estoque</strong>. Digite quantas unidades tem de cada produto e clique em <strong>Salvar</strong>.
+            <ul>
+              <li><strong>Vazio:</strong> sem controle de estoque.</li>
+              <li><strong>0:</strong> aparece "Esgotado" e ninguém consegue pedir.</li>
+              <li><strong>1 a 5:</strong> aparece "Restam N".</li>
+            </ul>
+            O carrinho não deixa pedir mais do que tem. Quando vender, diminua o número no Estoque.
           </div>
         </details>
 
@@ -601,7 +622,7 @@
   <!-- TOAST -->
   <div class="toast" id="toast"></div>
 
-  <script src="frontend/js/app.js?v=30"></script>
+  <script src="frontend/js/app.js?v=31"></script>
   <!--Start of Tawk.to Script-->
   <script type="text/javascript">
   var Tawk_API=Tawk_API||{}, Tawk_LoadStart=new Date();
