@@ -1503,6 +1503,40 @@ app.put('/admin/sites/:id', ...admin, async (req, res) => {
   }
 });
 
+// ── Mover um site para outra conta (mesmo link, mesmas visitas) ──
+app.post('/admin/sites/:id/move', ...admin, async (req, res) => {
+  const id = parseSiteId(req.params.id);
+  if (!id) return res.status(400).json({ error: 'Site inválido.' });
+  const email = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
+  if (!validator.isEmail(email)) return res.status(400).json({ error: 'E-mail inválido.' });
+  try {
+    const site = (await pool.query('SELECT id, title, user_id FROM sites WHERE id = $1', [id])).rows[0];
+    if (!site) return res.status(404).json({ error: 'Site não encontrado.' });
+
+    const target = (await pool.query('SELECT id FROM users WHERE email = $1', [validator.normalizeEmail(email)])).rows[0];
+    if (!target) return res.status(404).json({ error: 'Nenhuma conta com esse e-mail. Crie a conta primeiro.' });
+
+    // Membro de equipe: o site vai para o dono da equipe (onde os sites ficam)
+    const ctx = await getContext(target.id);
+    const ownerId = ctx.ownerId;
+    if (ownerId === site.user_id) return res.status(400).json({ error: 'O site já é dessa conta.' });
+
+    const max = PLAN_FEATURES[ctx.plan]?.maxSites ?? 0;
+    if (!(max > 0))
+      return res.status(400).json({ error: 'A conta nova é Free. Mude o plano dela para Pro ou Empresa antes de mover.' });
+    const count = (await pool.query('SELECT COUNT(*)::int AS n FROM sites WHERE user_id = $1', [ownerId])).rows[0].n;
+    if (count >= max)
+      return res.status(400).json({ error: `A conta nova já tem ${count} de ${max} sites. Apague um ou mude para Empresa.` });
+
+    await pool.query('UPDATE sites SET user_id = $1, updated_at = NOW() WHERE id = $2', [ownerId, id]);
+    logAdmin(req, `moveu site ${id} ("${site.title}") de ${site.user_id} para ${ownerId} (${email})`);
+    res.json({ ok: true, plan: ctx.plan });
+  } catch (err) {
+    console.error('Admin move site error:', err.message);
+    res.status(500).json({ error: 'Erro ao mover o site.' });
+  }
+});
+
 // ── Colocar no ar / tirar do ar ──
 app.post('/admin/sites/:id/published', ...admin, async (req, res) => {
   const id = parseSiteId(req.params.id);

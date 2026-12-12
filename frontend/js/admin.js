@@ -208,6 +208,9 @@ async function loadUserSites(u) {
       const open = el('button', 'btn-primary', 'Abrir');
       open.onclick = () => openAdminSite(s.id);
       actions.appendChild(open);
+      const move = el('button', 'btn-outline', 'Mover');
+      move.onclick = () => moveSite(s);
+      actions.appendChild(move);
       if (s.slug) {
         const toggle = el('button', 'btn-outline', s.published ? 'Tirar do ar' : 'Pôr no ar');
         toggle.onclick = () => togglePublished(s);
@@ -218,6 +221,20 @@ async function loadUserSites(u) {
     });
     document.getElementById('adminSitesBox').scrollIntoView({ behavior: 'smooth' });
   } catch (e) { showToast(e.message); }
+}
+
+async function moveSite(s) {
+  const email = prompt(`Mover o site "${s.title}" para qual conta?\n\nDigite o e-mail da conta nova:`);
+  if (email === null) return;
+  const target = email.trim();
+  if (!target) return;
+  if (!confirm(`Mover "${s.title}" para ${target}?\n\nO link continua o mesmo. A conta atual perde o site.`)) return;
+  try {
+    const data = await api(`/admin/sites/${s.id}/move`, { method: 'POST', body: JSON.stringify({ email: target }) });
+    showToast(`Site movido para ${target} ✓` + (data.plan === 'pro' ? ' (conta Pro: sem os extras do Empresa)' : ''), 6000);
+    if (currentUser) loadUserSites(currentUser);
+    searchUsers();
+  } catch (e) { showToast(e.message, 6000); }
 }
 
 async function togglePublished(s) {
