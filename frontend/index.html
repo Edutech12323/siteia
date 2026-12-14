@@ -13,7 +13,7 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black" />
   <meta name="apple-mobile-web-app-title" content="SiteGen" />
-  <link rel="stylesheet" href="css/style.css?v=31" />
+  <link rel="stylesheet" href="css/style.css?v=35" />
 </head>
 <body>
 
@@ -188,6 +188,30 @@
           <input type="file" id="imageFileInput" accept="image/*" style="display:none" />
         </div>
 
+        <!-- Destaque 3D (só Empresa) -->
+        <div class="editor-box editor-hero3d" id="hero3dBox">
+          <h4>✨ Destaque 3D <span class="plan-tag">🏢 Empresa</span></h4>
+          <div class="hero3d-form">
+            <label class="btn-outline prod-photo-btn">
+              🖼 <span id="h3dMainLabel">Foto principal (sem fundo)</span>
+              <input type="file" id="h3dMain" accept="image/png,image/webp" style="display:none" />
+            </label>
+            <label class="btn-outline prod-photo-btn">
+              🍃 <span id="h3dExtraLabel">Enfeites (até 4)</span>
+              <input type="file" id="h3dExtras" accept="image/png,image/webp" multiple style="display:none" />
+            </label>
+            <input id="h3dTitle" maxlength="60" placeholder="Título (ex: Matcha Ritual)" aria-label="Título do destaque" />
+            <input id="h3dSub" maxlength="140" placeholder="Frase curta (opcional)" aria-label="Frase do destaque" />
+            <input id="h3dWord" maxlength="12" placeholder="Palavra do fundo (ex: MATCHA)" aria-label="Palavra gigante do fundo" />
+            <label class="h3d-color" title="Cor do fundo">🎨 <input type="color" id="h3dColor" value="#5b21b6" aria-label="Cor do fundo" /></label>
+          </div>
+          <div class="image-actions" style="margin-top:8px">
+            <button class="btn-primary" id="h3dBtn" onclick="addHero3D()">✨ Criar destaque</button>
+            <button class="btn-outline" id="h3dRemoveBtn" onclick="removeHero3D()" style="display:none">Remover destaque</button>
+          </div>
+          <p class="editor-hint">Use fotos PNG <strong>sem fundo</strong> (tire o fundo grátis no remove.bg). O destaque entra no topo do site, com o produto flutuando em 3D, sombra, brilho e enfeites voando. Depois clique em <strong>Salvar</strong>.</p>
+        </div>
+
         <div class="editor-box editor-products">
           <h4>🛒 Produtos</h4>
           <div class="product-form">
@@ -360,6 +384,8 @@
             <li>✓ Contador de visitas</li>
             <li>✓ Carrinho: pedido completo pelo WhatsApp</li>
             <li>✓ Controle de estoque nos produtos</li>
+            <li>✓ Visual premium com animações</li>
+            <li>✓ Destaque 3D do produto</li>
             <li>✓ Site aparece no Google</li>
             <li>✓ Copiar site com 1 clique</li>
             <li>✓ Sem o selo "Feito com SiteGen"</li>
@@ -622,7 +648,7 @@
   <!-- TOAST -->
   <div class="toast" id="toast"></div>
 
-  <script src="js/app.js?v=31"></script>
+  <script src="js/app.js?v=35"></script>
   <!--Start of Tawk.to Script-->
   <script type="text/javascript">
   var Tawk_API=Tawk_API||{}, Tawk_LoadStart=new Date();

@@ -572,6 +572,46 @@ app.post('/checkout/confirm', authRequired, async (req, res) => {
   }
 });
 
+// ── Visual animado (plano Empresa) ────────────────────────────────────────
+// O site publicado não roda JavaScript, então tudo é feito só com CSS.
+const ANIMATION_RULES = `
+
+VISUAL PREMIUM ANIMADO (obrigatório):
+- Estilo de agência moderna: tipografia grande e marcante, muito espaço, cores fortes ou gradientes coerentes com o negócio.
+- Pode usar Google Fonts com <link> (ex: uma fonte display forte para títulos + uma fonte limpa para textos).
+- Hero impactante: título gigante entrando com animação (fade + subir, letras ou palavras em sequência com animation-delay).
+- Uma palavra-chave do negócio ENORME e semitransparente atrás do conteúdo do hero (texto de fundo, opacity baixa).
+- 3 a 6 elementos decorativos flutuando devagar (formas, círculos com blur, ícones ou emojis do tema) com @keyframes de float/rotate em loop, posicionados com position:absolute e pointer-events:none.
+- Cards e botões com hover: levantar (translateY), sombra maior, leve zoom na imagem, transição de 0.3s.
+- Painéis com efeito vidro (backdrop-filter: blur, fundo translúcido, borda clara).
+- Seções aparecendo ao rolar a página: use animation-timeline: view() dentro de @supports (animation-timeline: view()) { ... }, com fade + subir. Fora do @supports o conteúdo deve ficar SEMPRE visível (nunca opacity:0 sem o @supports).
+- Botões com brilho ou gradiente animado sutil.
+- Obrigatório: @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+- NÃO use JavaScript nenhum: só CSS. Nada pode depender de script para aparecer.
+- As animações devem ser suaves e elegantes, nunca piscando ou rápidas demais. O texto precisa continuar fácil de ler no celular.
+
+ANIMAÇÕES COMBINANDO COM O NEGÓCIO (obrigatório):
+Primeiro descubra o tipo de negócio. Depois escolha decorações, cores e o "jeito" das animações que combinam com ele.
+Faça as decorações com SVG inline ou emojis (nunca imagens de fora). Use estes exemplos como guia:
+- Pet shop / veterinário: patinhas 🐾 andando em fila pela tela, ossinhos e bolinhas quicando, coração pulsando. Jeito: divertido e alegre. Cores quentes e amigáveis.
+- Dentista / clínica odontológica: dente com brilho ✨ piscando suave, bolhas subindo, linha de "limpeza" passando. Jeito: calmo e limpo. Branco, azul claro e verde-água.
+- Clínica / saúde / psicologia: ondas lentas, batimento suave, folhas. Jeito: calmo e acolhedor.
+- Padaria / café / confeitaria: vapor subindo da xícara, grãos de café ou trigo balançando, migalhas caindo devagar. Jeito: aconchegante. Tons de marrom, creme e dourado.
+- Restaurante / pizzaria / lanchonete: ingredientes flutuando, fumacinha, prato girando devagar. Jeito: apetitoso. Vermelho, laranja e amarelo.
+- Sorveteria / açaí / doces: gotas pingando, bolinhas coloridas quicando. Jeito: divertido. Cores pastel.
+- Salão de beleza / estética / barbearia: brilhos ✨, pétalas caindo, tesoura abrindo e fechando. Jeito: elegante.
+- Loja de roupas / acessórios: etiquetas balançando, cabides, fade elegante tipo vitrine. Jeito: sofisticado.
+- Academia / esporte: barras pulsando, contadores, entradas rápidas com energia. Jeito: forte e rápido. Cores vibrantes.
+- Oficina / mecânica / auto: engrenagens girando, faixa de velocidade, pneu rodando. Jeito: firme.
+- Segurança / portaria / condomínio: escudo com brilho, linha de "scanner" passando, ponto de radar pulsando. Jeito: sério e confiável. Azul-marinho e dourado.
+- Advocacia / contabilidade / consultoria: linhas finas douradas desenhando, números subindo devagar. Jeito: sóbrio e elegante, pouco movimento.
+- Imobiliária / construção: casinhas e chaves flutuando, linhas de planta baixa se desenhando. Jeito: confiável.
+- Floricultura / jardinagem: pétalas e folhas caindo devagar, flores balançando. Jeito: delicado.
+- Escola / curso / infantil: lápis, estrelas e balões flutuando. Jeito: divertido e colorido.
+- Tecnologia / app / agência: partículas, grade em movimento, brilho neon. Jeito: moderno.
+Se o negócio não estiver na lista, crie decorações com objetos típicos dele, seguindo a mesma ideia.
+Ajuste o movimento ao negócio: saúde, advocacia e segurança = pouco e lento; pet, doces, infantil e academia = mais vivo.`;
+
 // ── POST /generate ────────────────────────────────────────────────────────
 // Precisa de conta: sem login não tem como contar o limite do plano Free
 app.post('/generate', generateLimiter, authRequired, upload.single('logo'), async (req, res) => {
@@ -610,7 +650,10 @@ app.post('/generate', generateLimiter, authRequired, upload.single('logo'), asyn
     ? `\n- O usuário forneceu uma logo. Inclua ela no topo do site usando esta tag exatamente: <img src="__LOGO__" alt="Logo" style="max-height:60px;object-fit:contain;">`
     : '';
 
-  const systemPrompt = `Você é um desenvolvedor web expert. Gere um site HTML completo, profissional e bonito.
+  // Visual animado premium: só no plano Empresa
+  const animRules = userPlan === 'empresa' ? ANIMATION_RULES : '';
+
+  const systemPrompt = `Você é um desenvolvedor web expert. Gere um site HTML completo, profissional e bonito.${animRules}
 
 REGRAS:
 - Retorne APENAS o código HTML completo (do <!DOCTYPE html> ao </html>)
@@ -1154,7 +1197,8 @@ app.post('/sites/:id/ai', generateLimiter, authRequired, async (req, res) => {
     const baseHtml = typeof draftHtml === 'string' && draftHtml.trim() ? draftHtml : r.rows[0].html;
     const { clean, images } = stripImages(removeBranding(baseHtml));
 
-    const systemPrompt = `Você é um desenvolvedor web expert. Você recebe um site HTML completo e um pedido de alteração.
+    const wantsAnim = user.plan === 'empresa' && /anima|moderno|movimento|efeito|premium/i.test(cleanInstruction);
+    const systemPrompt = `Você é um desenvolvedor web expert. Você recebe um site HTML completo e um pedido de alteração.${wantsAnim ? ANIMATION_RULES : ''}
 
 REGRAS:
 - Aplique SOMENTE a alteração pedida. Mantenha todo o resto igual.
@@ -1694,6 +1738,51 @@ app.get('/plans', (req, res) => {
     pro:     { name: 'Pro',     price: 49,  generations: -1, logo: true,  download: true,  sites: 5,  branding: true  },
     empresa: { name: 'Empresa', price: 199, generations: -1, logo: true,  download: true,  sites: -1, branding: false },
   });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// GOOGLE: robots.txt, mapa do site e arquivo de verificação do Search Console
+// ═══════════════════════════════════════════════════════════════════════════
+function publicBase(req) {
+  const host = String(req.get('host') || '');
+  return `https://${/^[a-z0-9.-]+(:\d+)?$/i.test(host) ? host : 'sitegen.up.railway.app'}`;
+}
+
+app.get('/robots.txt', (req, res) => {
+  res.type('text/plain').set('Cache-Control', 'public, max-age=3600').send(
+    `User-agent: *\nAllow: /\nDisallow: /*/pedido\nDisallow: /admin\n\nSitemap: ${publicBase(req)}/sitemap.xml\n`
+  );
+});
+
+// Lista para o Google com todos os sites publicados do plano Empresa
+app.get('/sitemap.xml', async (req, res) => {
+  try {
+    const r = await pool.query(
+      `SELECT s.slug, s.updated_at
+         FROM sites s JOIN users u ON u.id = s.user_id
+        WHERE s.published = TRUE AND s.slug IS NOT NULL AND u.plan = 'empresa'
+        ORDER BY s.updated_at DESC
+        LIMIT 50000`
+    );
+    const base = publicBase(req);
+    const urls = r.rows
+      .filter(s => SLUG_RE.test(s.slug))
+      .map(s => `  <url><loc>${base}/${s.slug}</loc><lastmod>${new Date(s.updated_at).toISOString().slice(0, 10)}</lastmod></url>`)
+      .join('\n');
+    res.type('application/xml').set('Cache-Control', 'public, max-age=3600').send(
+      `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`
+    );
+  } catch (err) {
+    console.error('Sitemap error:', err.message);
+    res.status(500).type('text/plain').send('erro');
+  }
+});
+
+// Search Console: o nome do arquivo (ex: google1a2b3c4d.html) fica em GOOGLE_VERIFY_FILE no Railway
+app.get('/:file', (req, res, next) => {
+  const file = process.env.GOOGLE_VERIFY_FILE || '';
+  if (!/^google[a-z0-9]+\.html$/i.test(file) || req.params.file !== file) return next();
+  res.type('text/plain').send(`google-site-verification: ${file}`);
 });
 
 // ── GET /:slug — link curto do site publicado (depois de todas as rotas) ──

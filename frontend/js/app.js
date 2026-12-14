@@ -662,6 +662,17 @@ async function loadMySites() {
         a.rel = 'noopener';
         a.textContent = publicUrl(site.slug);
         live.appendChild(a);
+        // Empresa: atalho para ver se o Google já achou o site
+        if (data.plan === 'empresa') {
+          const g = document.createElement('a');
+          g.href = 'https://www.google.com/search?q=' + encodeURIComponent('site:' + publicUrl(site.slug).replace(/^https?:\/\//, ''));
+          g.target = '_blank';
+          g.rel = 'noopener';
+          g.className = 'google-check';
+          g.textContent = '🔎 Ver no Google';
+          g.title = 'O Google leva de 1 a 4 semanas para achar um site novo.';
+          live.append(' · ', g);
+        }
       }
 
       const actions = document.createElement('div');
@@ -842,7 +853,7 @@ function pickImage(mode) {
 }
 
 // Diminui a foto no navegador: no máximo 1000px e ~80% de qualidade
-function compressImage(file) {
+function compressImage(file, maxSide = 1000) {
   return new Promise((resolve, reject) => {
     if (!file.type.startsWith('image/')) return reject(new Error('Escolha um arquivo de imagem.'));
     if (file.size > 15 * 1024 * 1024) return reject(new Error('Imagem muito grande (máximo 15 MB).'));
@@ -852,7 +863,7 @@ function compressImage(file) {
       const img = new Image();
       img.onerror = () => reject(new Error('Formato de imagem não suportado.'));
       img.onload = () => {
-        const scale  = Math.min(1, 1000 / Math.max(img.width, img.height));
+        const scale  = Math.min(1, maxSide / Math.max(img.width, img.height));
         const canvas = document.createElement('canvas');
         canvas.width  = Math.round(img.width * scale);
         canvas.height = Math.round(img.height * scale);
@@ -1235,6 +1246,9 @@ function setupOrderBox() {
   }
   updateCartButton();
 
+  // Destaque 3D: só Empresa
+  setupHero3D(isEmpresa, doc);
+
   // Estoque: só Empresa
   document.getElementById('prodStock').disabled = !isEmpresa;
   document.getElementById('stockPanel').hidden = true;
@@ -1248,6 +1262,167 @@ function setupOrderBox() {
 //   ESTOQUE (só Empresa): número fica no card do produto (data-sg-stock)
 // ═════════════════════════════════════════════
 var pendingStockPanel = false;   // aberto pelo botão "Estoque" em Meus sites
+
+// ═════════════════════════════════════════════
+//   DESTAQUE 3D (só Empresa): produto sem fundo flutuando, só com CSS
+// ═════════════════════════════════════════════
+const H3D_CSS = `
+.sg3d{position:relative;overflow:hidden;min-height:min(88vh,820px);display:flex;align-items:center;padding:60px 6vw;color:#fff;isolation:isolate}
+.sg3d-word{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:clamp(90px,24vw,360px);font-weight:900;letter-spacing:-.04em;line-height:1;text-transform:uppercase;color:#fff;opacity:.09;white-space:nowrap;pointer-events:none;z-index:-1;animation:sg3d-word 14s ease-in-out infinite alternate}
+.sg3d-inner{width:100%;max-width:1200px;margin:0 auto;display:grid;grid-template-columns:1fr 1.1fr;gap:40px;align-items:center}
+.sg3d-inner.sg3d-solo{grid-template-columns:1fr}
+.sg3d-title{font-size:clamp(38px,6vw,80px);line-height:1.02;margin:0 0 14px;font-weight:800;color:#fff;animation:sg3d-in 1s ease both}
+.sg3d-sub{font-size:clamp(16px,1.6vw,20px);opacity:.9;max-width:460px;margin:0;color:#fff;animation:sg3d-in 1s .2s ease both}
+.sg3d-stage{position:relative;display:flex;justify-content:center;align-items:center;perspective:1000px;min-height:360px}
+.sg3d-glow{position:absolute;width:70%;aspect-ratio:1;border-radius:50%;background:rgba(255,255,255,.35);filter:blur(60px);animation:sg3d-pulse 5s ease-in-out infinite}
+.sg3d-main{position:relative;max-width:100%;max-height:68vh;object-fit:contain;filter:drop-shadow(0 35px 35px rgba(0,0,0,.35));animation:sg3d-float 6s ease-in-out infinite}
+.sg3d-shadow{position:absolute;bottom:2%;width:45%;height:22px;border-radius:50%;background:rgba(0,0,0,.35);filter:blur(12px);animation:sg3d-shadow 6s ease-in-out infinite}
+.sg3d-deco{position:absolute;pointer-events:none;object-fit:contain;filter:drop-shadow(0 15px 15px rgba(0,0,0,.3));animation:sg3d-spin 9s ease-in-out infinite}
+.sg3d-d1{width:clamp(60px,9vw,130px);top:10%;left:44%;animation-duration:8s}
+.sg3d-d2{width:clamp(50px,7vw,100px);top:16%;right:5%;animation-delay:-2s;filter:blur(2px) drop-shadow(0 15px 15px rgba(0,0,0,.3))}
+.sg3d-d3{width:clamp(70px,11vw,160px);bottom:6%;left:3%;animation-delay:-4s;filter:blur(3px)}
+.sg3d-d4{width:clamp(50px,7vw,100px);bottom:12%;right:12%;animation-delay:-6s;animation-duration:11s}
+@keyframes sg3d-float{0%,100%{transform:translateY(0) rotateY(-12deg) rotateZ(-3deg)}50%{transform:translateY(-22px) rotateY(12deg) rotateZ(3deg)}}
+@keyframes sg3d-shadow{0%,100%{transform:scale(1);opacity:.35}50%{transform:scale(.8);opacity:.2}}
+@keyframes sg3d-pulse{0%,100%{transform:scale(.9);opacity:.6}50%{transform:scale(1.05);opacity:.9}}
+@keyframes sg3d-spin{0%,100%{transform:translate(0,0) rotate(0deg)}33%{transform:translate(10px,-18px) rotate(14deg)}66%{transform:translate(-8px,10px) rotate(-10deg)}}
+@keyframes sg3d-in{from{opacity:0;transform:translateY(30px)}to{opacity:1;transform:none}}
+@keyframes sg3d-word{from{transform:translateX(-3%)}to{transform:translateX(3%)}}
+@media (max-width:800px){.sg3d-inner{grid-template-columns:1fr;text-align:center}.sg3d-sub{margin:0 auto}.sg3d-stage{min-height:280px}.sg3d-d1{left:70%}}
+@media (prefers-reduced-motion:reduce){.sg3d,.sg3d *{animation:none!important}}
+`;
+
+function setupHero3D(isEmpresa, doc) {
+  ['h3dMain', 'h3dExtras', 'h3dTitle', 'h3dSub', 'h3dWord', 'h3dColor'].forEach(id => {
+    document.getElementById(id).disabled = !isEmpresa;
+  });
+  document.getElementById('hero3dBox').classList.toggle('locked', !isEmpresa);
+  const has = !!(doc && doc.querySelector('[data-sg-hero3d]'));
+  document.getElementById('h3dBtn').textContent = !isEmpresa ? 'Fazer upgrade' : has ? '✨ Trocar destaque' : '✨ Criar destaque';
+  document.getElementById('h3dRemoveBtn').style.display = isEmpresa && has ? '' : 'none';
+  ['h3dMain', 'h3dExtras'].forEach(id => { document.getElementById(id).value = ''; });
+  document.getElementById('h3dMainLabel').textContent  = 'Foto principal (sem fundo)';
+  document.getElementById('h3dExtraLabel').textContent = 'Enfeites (até 4)';
+}
+
+document.getElementById('h3dMain').addEventListener('change', (e) => {
+  document.getElementById('h3dMainLabel').textContent = e.target.files[0] ? 'Foto escolhida ✓' : 'Foto principal (sem fundo)';
+});
+document.getElementById('h3dExtras').addEventListener('change', (e) => {
+  const n = Math.min(4, e.target.files.length);
+  document.getElementById('h3dExtraLabel').textContent = n ? `${n} enfeite(s) ✓` : 'Enfeites (até 4)';
+  if (e.target.files.length > 4) showToast('Só os 4 primeiros enfeites serão usados.');
+});
+
+async function addHero3D() {
+  if (getUserPlan() !== 'empresa') { handleCheckout('empresa'); return; }
+  const doc = document.getElementById('editorFrame').contentDocument;
+  if (!doc || !doc.body) return;
+
+  const mainFile = document.getElementById('h3dMain').files[0];
+  const old = doc.querySelector('[data-sg-hero3d]');
+  const oldMain = old?.querySelector('.sg3d-main')?.getAttribute('src');
+  if (!mainFile && !oldMain) { showToast('Escolha a foto principal (PNG sem fundo).'); return; }
+
+  const btn = document.getElementById('h3dBtn');
+  btn.disabled = true;
+  try {
+    let mainSrc = oldMain;
+    let decoSrcs = old ? [...old.querySelectorAll('.sg3d-deco')].map(i => i.getAttribute('src')) : [];
+    try {
+      if (mainFile) mainSrc = await compressImage(mainFile, 900);
+      const extras = [...document.getElementById('h3dExtras').files].slice(0, 4);
+      if (extras.length) decoSrcs = await Promise.all(extras.map(f => compressImage(f, 320)));
+    } catch (err) { showToast(err.message); return; }
+
+    const added = mainSrc.length + decoSrcs.join('').length;
+    if (getEditorHtml().length + added > MAX_SITE_BYTES) {
+      showToast('O site já tem muitas fotos. Remova alguma antes de criar o destaque.', 5000);
+      return;
+    }
+
+    // Textos: o que foi digitado, ou o que já estava no destaque antigo
+    const title = document.getElementById('h3dTitle').value.trim() || old?.querySelector('.sg3d-title')?.textContent.trim() || '';
+    const sub   = document.getElementById('h3dSub').value.trim()   || old?.querySelector('.sg3d-sub')?.textContent.trim()   || '';
+    const word  = document.getElementById('h3dWord').value.trim()  || old?.querySelector('.sg3d-word')?.textContent.trim()  || '';
+    let color = document.getElementById('h3dColor').value;
+    if (!/^#[0-9a-f]{6}$/i.test(color)) color = '#5b21b6';
+
+    // Monta a seção (textos sempre como texto, nunca HTML)
+    const section = doc.createElement('section');
+    section.setAttribute('data-sg-hero3d', '');
+    section.className = 'sg3d';
+    section.style.backgroundColor = color;
+    section.style.backgroundImage =
+      `radial-gradient(ellipse at 65% 45%, color-mix(in srgb, ${color} 65%, white) 0%, ${color} 55%, color-mix(in srgb, ${color} 55%, black) 100%)`;
+
+    if (word) {
+      const w = doc.createElement('div');
+      w.className = 'sg3d-word';
+      w.setAttribute('aria-hidden', 'true');
+      w.textContent = word;
+      section.appendChild(w);
+    }
+
+    const inner = doc.createElement('div');
+    inner.className = 'sg3d-inner' + (title || sub ? '' : ' sg3d-solo');
+    if (title || sub) {
+      const text = doc.createElement('div');
+      text.className = 'sg3d-text';
+      if (title) { const h = doc.createElement('h2'); h.className = 'sg3d-title'; h.textContent = title; text.appendChild(h); }
+      if (sub)   { const p = doc.createElement('p');  p.className = 'sg3d-sub';   p.textContent = sub;   text.appendChild(p); }
+      inner.appendChild(text);
+    }
+    const stage = doc.createElement('div');
+    stage.className = 'sg3d-stage';
+    const glow = doc.createElement('div'); glow.className = 'sg3d-glow';
+    const main = doc.createElement('img');
+    main.className = 'sg3d-main';
+    main.src = mainSrc;
+    main.alt = title || 'Produto em destaque';
+    const shadow = doc.createElement('div'); shadow.className = 'sg3d-shadow';
+    stage.append(glow, main, shadow);
+    inner.appendChild(stage);
+    section.appendChild(inner);
+
+    decoSrcs.forEach((src, i) => {
+      const d = doc.createElement('img');
+      d.className = `sg3d-deco sg3d-d${i + 1}`;
+      d.src = src;
+      d.alt = '';
+      d.setAttribute('aria-hidden', 'true');
+      section.appendChild(d);
+    });
+
+    // Estilo das animações (uma vez só)
+    let style = doc.querySelector('style[data-sg-hero3d-style]');
+    if (!style) {
+      style = doc.createElement('style');
+      style.setAttribute('data-sg-hero3d-style', '');
+      (doc.head || doc.body).appendChild(style);
+    }
+    style.textContent = H3D_CSS;
+
+    // Entra no lugar do antigo, ou logo depois do topo do site
+    if (old) old.replaceWith(section);
+    else {
+      const top = doc.body.querySelector(':scope > header, :scope > nav');
+      if (top) top.after(section); else doc.body.prepend(section);
+    }
+    section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    setupHero3D(true, doc);
+    showToast('Destaque 3D pronto! Clique em Salvar. ✓', 4500);
+  } finally { btn.disabled = false; }
+}
+
+function removeHero3D() {
+  const doc = document.getElementById('editorFrame').contentDocument;
+  if (!doc) return;
+  if (!confirm('Remover o Destaque 3D do site?')) return;
+  doc.querySelectorAll('[data-sg-hero3d], style[data-sg-hero3d-style]').forEach(e => e.remove());
+  setupHero3D(getUserPlan() === 'empresa', doc);
+  showToast('Destaque removido. Clique em Salvar.');
+}
 
 function parseStock(raw) {
   const t = String(raw ?? '').trim();
