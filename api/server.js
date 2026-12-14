@@ -157,26 +157,66 @@ function restoreImages(html, images) {
 }
 
 // Chamada ao Gemini — devolve { html } ou { status, error }
+// Os nomes dos modelos do Gemini mudam com frequência. Tenta um por um até um responder.
+// Para escolher um modelo sem mexer no código: variável GEMINI_MODEL no Railway.
+const GEMINI_MODELS = [...new Set([
+  process.env.GEMINI_MODEL,
+  'gemini-3.6-flash',
+  'gemini-3.8-flash',
+  'gemini-3.7-flash',
+  'gemini-3.5-flash',
+  'gemini-flash-latest',
+].filter(m => typeof m === 'string' && /^[a-z0-9.\-]+$/i.test(m)))];
+let geminiWorking = null;   // último modelo que funcionou (tenta ele primeiro)
+
 async function callGemini(systemPrompt, userText) {
-  const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent?key=${process.env.GEMINI_API_KEY}`;
-  const geminiRes = await fetch(geminiUrl, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      system_instruction: { parts: [{ text: systemPrompt }] },
-      contents: [{ parts: [{ text: userText }] }],
-      generationConfig: { maxOutputTokens: 16384, temperature: 0.7 },
-    }),
-  });
-  if (!geminiRes.ok) {
+  const order = geminiWorking ? [geminiWorking, ...GEMINI_MODELS.filter(m => m !== geminiWorking)] : GEMINI_MODELS;
+  let lastStatus = 500;
+  let data = null;
+
+  for (const model of order) {
+    let geminiRes;
+    try {
+      geminiRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY || '' },
+        body: JSON.stringify({
+          system_instruction: { parts: [{ text: systemPrompt }] },
+          contents: [{ parts: [{ text: userText }] }],
+          generationConfig: { maxOutputTokens: 24576, temperature: 0.7 },
+        }),
+        signal: AbortSignal.timeout(110000),
+      });
+    } catch (err) {
+      console.error(`Gemini ${model} sem resposta:`, err.message);
+      lastStatus = 504;
+      continue;
+    }
+    if (geminiRes.ok) {
+      data = await geminiRes.json();
+      const text = (data?.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join('').trim();
+      if (text) { geminiWorking = model; data.__text = text; break; }
+      console.error(`Gemini ${model} veio vazio:`, data?.candidates?.[0]?.finishReason || JSON.stringify(data).slice(0, 300));
+      lastStatus = 502;
+      data = null;
+      continue;
+    }
     const errData = await geminiRes.json().catch(() => ({}));
-    console.error('Gemini error:', geminiRes.status, JSON.stringify(errData).slice(0, 500));
-    if (geminiRes.status === 429) return { status: 429, error: 'Limite do Gemini atingido. Tente em instantes.' };
+    console.error(`Gemini ${model} erro:`, geminiRes.status, JSON.stringify(errData).slice(0, 400));
+    lastStatus = geminiRes.status;
+    // Chave errada: não adianta trocar de modelo
+    if (geminiRes.status === 400 && /API key/i.test(JSON.stringify(errData))) {
+      return { status: 500, error: 'A chave do Gemini está errada. Confira a GEMINI_API_KEY no Railway.' };
+    }
+    if (geminiRes.status === 403) return { status: 500, error: 'A chave do Gemini não tem permissão. Confira a GEMINI_API_KEY.' };
+  }
+
+  if (!data) {
+    if (lastStatus === 429) return { status: 429, error: 'Limite do Gemini atingido. Tente em instantes.' };
+    if (lastStatus === 504) return { status: 504, error: 'O Gemini demorou demais. Tente de novo.' };
     return { status: 500, error: 'Erro ao chamar o Gemini. Tente novamente.' };
   }
-  const data = await geminiRes.json();
-  let html = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ?? '';
-  if (!html) return { status: 500, error: 'Gemini não retornou conteúdo.' };
+  let html = data.__text;
   html = html.replace(/^```html\s*/i, '').replace(/^```\s*/i, '').replace(/\s*```$/, '');
   const start = html.indexOf('<!DOCTYPE');
   const end   = html.lastIndexOf('</html>');
