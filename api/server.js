@@ -1096,6 +1096,13 @@ function prepareCart(html, slug) {
   return { html: root.toString(), hasCart: true };
 }
 
+// Nome e preço do produto: funciona nos produtos da IA (h4, span...) e nos do editor (h3, strong)
+function cardTitle(card) {
+  return card.querySelector('h1,h2,h3,h4,h5,h6') || card.querySelector('[class*="title"],[class*="name"]');
+}
+function cardPriceNode(card) {
+  return card.querySelectorAll('*').find(e => !e.childNodes.some(n => n.nodeType === 1) && /R\$\s*\d/.test(e.text)) || null;
+}
 // ── Estoque (Empresa): data-sg-stock no card do produto ──
 // Vazio = sem controle. 0 = esgotado. 1 a 5 = "Restam N".
 function readStock(card) {
@@ -1113,7 +1120,7 @@ function applyStock(html) {
   root.querySelectorAll('[data-sg-product][data-sg-stock]').forEach(card => {
     const n = readStock(card);
     if (n === null) return;
-    const body = card.querySelector('h3')?.parentNode || card;
+    const body = cardTitle(card)?.parentNode || card;
     const qty  = card.querySelector('input[name^="q"]');
     if (n === 0) {
       card.setAttribute('style', (card.getAttribute('style') || '') + ';opacity:.6;');
@@ -1155,14 +1162,14 @@ app.get('/:slug/pedido', async (req, res) => {
       if (!/^\d{1,4}$/.test(pid)) return;
       const qty = Math.min(99, Math.max(0, parseInt(req.query['q' + pid], 10) || 0));
       if (!qty) return;
-      const name  = cleanText(card.querySelector('h3')?.text, 80) || 'Produto';
+      const name  = cleanText(cardTitle(card)?.text, 80) || 'Produto';
       // Estoque: não deixa pedir mais do que tem
       const stock = readStock(card);
       if (stock !== null && qty > stock) {
         stockErrors.push(stock === 0 ? `${name} está esgotado.` : `Só temos ${stock} de ${name}.`);
         return;
       }
-      const price = parseBRL(card.querySelector('strong')?.text);
+      const price = parseBRL(cardPriceNode(card)?.text);
       if (price !== null) {
         total += price * qty;
         lines.push(`${qty}x ${name} — ${brl(price * qty)}`);

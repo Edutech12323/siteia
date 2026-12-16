@@ -792,6 +792,7 @@ function loadIntoEditor(html) {
     doc.designMode = 'on';     // deixa clicar e digitar em qualquer texto
     selectImage(null);
     lastRange = null;
+    adoptProducts(doc);
     setupOrderBox();
     // Clicar numa foto seleciona ela
     selectProduct(null);
@@ -968,6 +969,107 @@ function addMenuLink(doc, id, text) {
   item.after(copy);
 }
 
+// ── Produtos que a IA já criou no site ──
+// Um "produto" = bloco com foto + preço em R$. A grade = o lugar onde vários desses blocos ficam juntos.
+const PRICE_RE = /R\$\s*\d/;
+function leafPriceEls(card) {
+  return [...card.querySelectorAll('*')].filter(e => !e.children.length && PRICE_RE.test(e.textContent));
+}
+function cardPriceEl(card) { return leafPriceEls(card)[0] || null; }
+function cardTitleEl(card) {
+  return card.querySelector('h1,h2,h3,h4,h5,h6') || card.querySelector('[class*="title"],[class*="name"]');
+}
+function isProductCard(el) {
+  return el && el.nodeType === 1 && !!el.querySelector('img') && leafPriceEls(el).length > 0 && el.textContent.length < 1200;
+}
+function findExistingGrid(doc) {
+  const all = doc.body.querySelectorAll('*');
+  for (const p of all) {
+    const kids = [...p.children];
+    const cards = kids.filter(isProductCard);
+    if (cards.length >= 2 && cards.length >= kids.length - 1) return p;
+  }
+  return null;
+}
+// Marca os produtos da IA para o estoque, o carrinho e o "remover" funcionarem neles
+function adoptProducts(doc) {
+  const grid = findExistingGrid(doc);
+  if (!grid) return;
+  const aiCards = [...grid.children].filter(isProductCard);
+  aiCards.forEach(c => {
+    c.setAttribute('data-sg-product', '');
+    if (!c.getAttribute('data-sg-pid')) c.setAttribute('data-sg-pid', String(nextProductId(doc)));
+  });
+
+  // Produtos que foram para o fim da página (seção "Produtos" do editor antigo):
+  // viram cards iguais aos da grade e entram junto com os outros.
+  const own = doc.querySelector('[data-sg-products-grid]');
+  const tpl = aiCards[aiCards.length - 1];
+  if (own && own !== grid && tpl) {
+    [...own.querySelectorAll('[data-sg-product]')].forEach(old => {
+      const moved = cloneProductCard(tpl, {
+        name:  old.querySelector('h3')?.textContent.trim() || 'Produto',
+        price: old.querySelector('strong')?.textContent.trim() || '',
+        desc:  old.querySelector('p')?.textContent.trim() || '',
+        photo: old.querySelector('img')?.getAttribute('src') || PRODUCT_PLACEHOLDER,
+      });
+      moved.setAttribute('data-sg-pid', String(nextProductId(doc)));
+      const st = old.getAttribute('data-sg-stock');
+      if (st !== null) moved.setAttribute('data-sg-stock', st);
+      grid.appendChild(moved);
+      old.remove();
+      if (siteHasCart(doc)) addQtyInput(doc, moved);
+    });
+    const section = own.closest('[data-sg-products]');
+    (section || own).remove();
+  }
+}
+
+// Copia um produto que já existe e troca nome, preço, foto e descrição
+function cloneProductCard(template, { name, price, desc, photo }) {
+  const doc  = template.ownerDocument;
+  const card = template.cloneNode(true);
+  // Tira o que é só do produto antigo: selo ("Mais vendido"), estrelas, preço riscado, botões nossos
+  const extraRe = /(^|[-_ ])(tag|badge|rating|stars?|reviews?|ribbon|old|discount)($|[-_ ])/i;
+  card.querySelectorAll('*').forEach(e => {
+    if (e !== card && extraRe.test(String(e.getAttribute('class') || ''))) e.remove();
+  });
+  card.querySelectorAll('s, del, [data-sg-order], [data-sg-qty], [data-sg-stockbadge]').forEach(e => e.remove());
+  ['data-sg-pid', 'data-sg-stock'].forEach(a => card.removeAttribute(a));
+  card.setAttribute('data-sg-product', '');
+  card.style.outline = '';
+
+  const img = card.querySelector('img');
+  if (img) { img.src = photo; img.alt = name; img.removeAttribute('srcset'); img.style.outline = ''; }
+
+  const title = cardTitleEl(card);
+  if (title) title.textContent = name;                       // texto, nunca HTML
+
+  const prices = leafPriceEls(card);
+  if (prices[0]) prices[0].textContent = price;
+  prices.slice(1).forEach(e => e.remove());
+
+  // Descrição: usa o parágrafo que já existe, ou cria um embaixo do nome
+  const paras = [...card.querySelectorAll('p')].filter(p => !PRICE_RE.test(p.textContent));
+  if (paras[0]) {
+    if (desc) paras[0].textContent = desc; else paras[0].remove();
+    paras.slice(1).forEach(p => p.remove());
+  } else if (desc && title) {
+    const p = doc.createElement('p');
+    p.textContent = desc;
+    title.after(p);
+  }
+
+  // Botões de WhatsApp: mantém o número, troca o nome do produto na mensagem
+  card.querySelectorAll('a[href]').forEach(a => {
+    const href = a.getAttribute('href') || '';
+    if (/wa\.me|whatsapp/i.test(href) && /[?&]text=/.test(href)) {
+      a.setAttribute('href', href.replace(/([?&]text=)[^&]*/, '$1' + encodeURIComponent('Gostaria de comprar: ' + name)));
+    }
+  });
+  return card;
+}
+
 // Acha a seção de produtos do site, ou cria uma antes do rodapé
 function getProductsGrid(doc) {
   let grid = doc.querySelector('[data-sg-products-grid]');
@@ -1021,35 +1123,46 @@ async function addProduct() {
       return;
     }
 
-    // Monta o card do produto (tudo como texto, nunca como HTML)
-    const card = doc.createElement('div');
-    card.setAttribute('data-sg-product', '');
-    card.setAttribute('data-sg-pid', String(nextProductId(doc)));
-    if (stock !== null) card.setAttribute('data-sg-stock', String(stock));
-    card.style.cssText = 'border:1px solid rgba(127,127,127,.3);border-radius:14px;overflow:hidden;display:flex;flex-direction:column;';
-    const img = doc.createElement('img');
-    img.src = photo;
-    img.alt = name;
-    img.style.cssText = 'width:100%;aspect-ratio:4/3;object-fit:cover;display:block;';
-    const body = doc.createElement('div');
-    body.style.cssText = 'padding:16px;display:flex;flex-direction:column;gap:6px;';
-    const h3 = doc.createElement('h3');
-    h3.textContent = name;
-    h3.style.cssText = 'margin:0;font-size:18px;';
-    body.appendChild(h3);
-    if (desc) {
-      const p = doc.createElement('p');
-      p.textContent = desc;
-      p.style.cssText = 'margin:0;font-size:14px;opacity:.75;';
-      body.appendChild(p);
+    // Se o site já tem produtos (feitos pela IA), o novo entra no MESMO lugar,
+    // copiando o visual de um produto que já existe. Senão, cria a seção "Produtos".
+    const existingGrid = findExistingGrid(doc);
+    let card;
+    if (existingGrid) {
+      const cards = [...existingGrid.children].filter(isProductCard);
+      card = cloneProductCard(cards[cards.length - 1], { name, price, desc, photo });
+      card.setAttribute('data-sg-pid', String(nextProductId(doc)));
+      if (stock !== null) card.setAttribute('data-sg-stock', String(stock));
+      existingGrid.appendChild(card);
+    } else {
+      // Monta o card do produto (tudo como texto, nunca como HTML)
+      card = doc.createElement('div');
+      card.setAttribute('data-sg-product', '');
+      card.setAttribute('data-sg-pid', String(nextProductId(doc)));
+      if (stock !== null) card.setAttribute('data-sg-stock', String(stock));
+      card.style.cssText = 'border:1px solid rgba(127,127,127,.3);border-radius:14px;overflow:hidden;display:flex;flex-direction:column;';
+      const img = doc.createElement('img');
+      img.src = photo;
+      img.alt = name;
+      img.style.cssText = 'width:100%;aspect-ratio:4/3;object-fit:cover;display:block;';
+      const body = doc.createElement('div');
+      body.style.cssText = 'padding:16px;display:flex;flex-direction:column;gap:6px;';
+      const h3 = doc.createElement('h3');
+      h3.textContent = name;
+      h3.style.cssText = 'margin:0;font-size:18px;';
+      body.appendChild(h3);
+      if (desc) {
+        const p = doc.createElement('p');
+        p.textContent = desc;
+        p.style.cssText = 'margin:0;font-size:14px;opacity:.75;';
+        body.appendChild(p);
+      }
+      const priceEl = doc.createElement('strong');
+      priceEl.textContent = price;
+      priceEl.style.cssText = 'font-size:20px;margin-top:4px;';
+      body.appendChild(priceEl);
+      card.append(img, body);
+      getProductsGrid(doc).appendChild(card);
     }
-    const priceEl = doc.createElement('strong');
-    priceEl.textContent = price;
-    priceEl.style.cssText = 'font-size:20px;margin-top:4px;';
-    body.appendChild(priceEl);
-    card.append(img, body);
-
-    getProductsGrid(doc).appendChild(card);
 
     // Empresa: com carrinho, ganha quantidade; sem carrinho, botão de pedir
     const phone = getOrderPhone();
@@ -1086,8 +1199,8 @@ function findSitePhone(doc) {
 
 function addOrderButton(doc, card, phone) {
   if (card.querySelector('[data-sg-order]')) return;
-  const name  = card.querySelector('h3')?.textContent.trim() || 'este produto';
-  const price = card.querySelector('strong')?.textContent.trim() || '';
+  const name  = cardTitleEl(card)?.textContent.trim() || 'este produto';
+  const price = cardPriceEl(card)?.textContent.trim() || '';
   const msg   = `Olá! Quero pedir: ${name}${price ? ' · ' + price : ''}`;
   const a = doc.createElement('a');
   a.setAttribute('data-sg-order', '');
@@ -1096,7 +1209,7 @@ function addOrderButton(doc, card, phone) {
   a.rel = 'noopener';
   a.textContent = 'Pedir no WhatsApp';
   a.style.cssText = 'display:block;margin-top:10px;background:#25D366;color:#fff;text-align:center;padding:10px 12px;border-radius:10px;font-weight:700;text-decoration:none;font-size:15px;';
-  const body = card.querySelector('h3')?.parentNode || card;
+  const body = cardTitleEl(card)?.parentNode || card;
   body.appendChild(a);
 }
 
@@ -1146,7 +1259,7 @@ function addQtyInput(doc, card) {
   input.setAttribute('inputmode', 'numeric');
   input.style.cssText = 'width:74px;padding:8px 10px;border:1px solid rgba(127,127,127,.5);border-radius:8px;font-size:16px;background:#fff;color:#111;';
   label.appendChild(input);
-  (card.querySelector('h3')?.parentNode || card).appendChild(label);
+  (cardTitleEl(card)?.parentNode || card).appendChild(label);
 }
 
 function buildCartBox(doc, phone) {
@@ -1454,10 +1567,10 @@ function toggleStockPanel(forceOpen) {
     row.className = 'stock-row';
     const name = document.createElement('span');
     name.className = 'stock-name';
-    name.textContent = card.querySelector('h3')?.textContent.trim() || 'Produto';   // texto, nunca HTML
+    name.textContent = cardTitleEl(card)?.textContent.trim() || 'Produto';   // texto, nunca HTML
     const price = document.createElement('span');
     price.className = 'stock-price';
-    price.textContent = card.querySelector('strong')?.textContent.trim() || '';
+    price.textContent = cardPriceEl(card)?.textContent.trim() || '';
     const input = document.createElement('input');
     input.type = 'number';
     input.min = '0';
