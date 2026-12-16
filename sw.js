@@ -1,11 +1,12 @@
 /* =============================================
    SITEGEN — Service worker (app instalável)
-   - Páginas: busca sempre a versão nova; sem internet, usa a guardada
-   - CSS, JS e imagens: abre rápido com a cópia guardada e atualiza por trás
+   - Páginas e arquivos (JS, CSS): sempre buscam a versão NOVA primeiro;
+     só usam a cópia guardada quando está sem internet
+   - Imagens: abrem rápido com a cópia guardada e atualizam por trás
    - API (Railway): nunca guarda nada (login, pagamentos e sites ficam sempre ao vivo)
    ============================================= */
 
-const CACHE = 'sitegen-v1';
+const CACHE = 'sitegen-v2';   // mudou: apaga a cópia velha de quem já tinha o app
 const CORE = [
   './',
   './index.html',
@@ -36,33 +37,31 @@ self.addEventListener('fetch', (event) => {
   // Só cuida dos arquivos do próprio site (a API e o Stripe passam direto)
   if (url.origin !== self.location.origin) return;
 
-  // Páginas: rede primeiro
-  if (req.mode === 'navigate') {
+  const isImage = /\.(png|jpe?g|webp|gif|svg|ico)$/i.test(url.pathname);
+
+  // Imagens: cópia guardada na hora + atualiza por trás
+  if (isImage) {
     event.respondWith(
-      fetch(req)
-        .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(req, copy));
-          return res;
-        })
-        .catch(() => caches.match(req).then((r) => r || caches.match('./index.html')))
+      caches.match(req).then((cached) => {
+        const fresh = fetch(req)
+          .then((res) => {
+            if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
+            return res;
+          })
+          .catch(() => cached);
+        return cached || fresh;
+      })
     );
     return;
   }
 
-  // Arquivos (css, js, imagens): cópia guardada na hora + atualiza por trás
+  // Páginas, JS e CSS: rede primeiro, sempre conferindo se tem versão nova
   event.respondWith(
-    caches.match(req).then((cached) => {
-      const fresh = fetch(req)
-        .then((res) => {
-          if (res.ok) {
-            const copy = res.clone();
-            caches.open(CACHE).then((c) => c.put(req, copy));
-          }
-          return res;
-        })
-        .catch(() => cached);
-      return cached || fresh;
-    })
+    fetch(req, { cache: 'no-cache' })
+      .then((res) => {
+        if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
+        return res;
+      })
+      .catch(() => caches.match(req).then((r) => r || (req.mode === 'navigate' ? caches.match('./index.html') : undefined)))
   );
 });

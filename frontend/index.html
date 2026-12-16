@@ -13,7 +13,7 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black" />
   <meta name="apple-mobile-web-app-title" content="SiteGen" />
-  <link rel="stylesheet" href="css/style.css?v=38" />
+  <link rel="stylesheet" href="css/style.css?v=39" />
 </head>
 <body>
 
@@ -227,6 +227,7 @@
           </div>
           <div class="image-actions" style="margin-top:8px">
             <button class="btn-outline" id="prodRemoveBtn" onclick="removeSelectedProduct()" disabled>Remover produto</button>
+            <button class="btn-outline" id="prodMergeBtn" onclick="mergeProductsNow()" title="Põe os produtos soltos junto com os outros">🔗 Juntar produtos</button>
             <button class="btn-outline" id="stockBtn" onclick="toggleStockPanel()">📦 Estoque <span class="plan-tag">🏢 Empresa</span></button>
           </div>
           <!-- Estoque (só Empresa) -->
@@ -647,7 +648,7 @@
   <!-- TOAST -->
   <div class="toast" id="toast"></div>
 
-  <script src="js/app.js?v=38"></script>
+  <script src="js/app.js?v=39"></script>
   <!--Start of Tawk.to Script-->
   <script type="text/javascript">
   var Tawk_API=Tawk_API||{}, Tawk_LoadStart=new Date();

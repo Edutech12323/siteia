@@ -792,7 +792,10 @@ function loadIntoEditor(html) {
     doc.designMode = 'on';     // deixa clicar e digitar em qualquer texto
     selectImage(null);
     lastRange = null;
-    adoptProducts(doc);
+    try {
+      const adopted = adoptProducts(doc);
+      if (adopted.moved) showToast(`${adopted.moved} produto(s) juntado(s) à lista de produtos! Clique em Salvar. ✓`, 6000);
+    } catch (err) { console.error('adoptProducts:', err); }
     setupOrderBox();
     // Clicar numa foto seleciona ela
     selectProduct(null);
@@ -993,8 +996,10 @@ function findExistingGrid(doc) {
 }
 // Marca os produtos da IA para o estoque, o carrinho e o "remover" funcionarem neles
 function adoptProducts(doc) {
+  const result = { grid: false, moved: 0 };
   const grid = findExistingGrid(doc);
-  if (!grid) return;
+  if (!grid) return result;
+  result.grid = true;
   const aiCards = [...grid.children].filter(isProductCard);
   aiCards.forEach(c => {
     c.setAttribute('data-sg-product', '');
@@ -1018,11 +1023,25 @@ function adoptProducts(doc) {
       if (st !== null) moved.setAttribute('data-sg-stock', st);
       grid.appendChild(moved);
       old.remove();
+      result.moved++;
       if (siteHasCart(doc)) addQtyInput(doc, moved);
     });
     const section = own.closest('[data-sg-products]');
     (section || own).remove();
   }
+  return result;
+}
+
+// Botão "Juntar produtos": roda de novo e diz o que aconteceu
+function mergeProductsNow() {
+  const doc = document.getElementById('editorFrame').contentDocument;
+  if (!doc || !doc.body) return;
+  let r;
+  try { r = adoptProducts(doc); }
+  catch (err) { showToast('Erro ao juntar os produtos: ' + err.message, 6000); return; }
+  if (!r.grid)       showToast('Não achei a lista de produtos do site. Peça à IA: "coloque os produtos em uma grade".', 6000);
+  else if (r.moved)  showToast(`${r.moved} produto(s) juntado(s) à lista de produtos! Clique em Salvar. ✓`, 5000);
+  else               showToast('Já está tudo junto: não tem produtos soltos.', 4000);
 }
 
 // Copia um produto que já existe e troca nome, preço, foto e descrição
