@@ -523,6 +523,7 @@ async function handleHeroGenerate() {
   btn.disabled = true;
   label.style.display = 'none';
   loader.style.display = 'inline-block';
+  showToast('Criando seu site... pode levar até 2 minutos ⏳', 8000);
 
   try {
     const formData = new FormData();

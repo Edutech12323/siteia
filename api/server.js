@@ -169,12 +169,31 @@ const GEMINI_MODELS = [...new Set([
 ].filter(m => typeof m === 'string' && /^[a-z0-9.\-]+$/i.test(m)))];
 let geminiWorking = null;   // último modelo que funcionou (tenta ele primeiro)
 
+const GEMINI_TOTAL_MS   = 4 * 60 * 1000;   // tempo máximo somando todas as tentativas
+const GEMINI_CALL_MS    = 150 * 1000;      // tempo máximo de uma tentativa
+const noThinkingConfig  = new Set();       // modelos que não aceitam "pensar pouco"
+
 async function callGemini(systemPrompt, userText) {
   const order = geminiWorking ? [geminiWorking, ...GEMINI_MODELS.filter(m => m !== geminiWorking)] : GEMINI_MODELS;
+  const startedAt = Date.now();
   let lastStatus = 500;
   let data = null;
 
-  for (const model of order) {
+  // Cada modelo pode ser tentado 2 vezes: o "cheio" (503) às vezes passa em segundos
+  const attempts = order.flatMap(m => [m, m]);
+  let lastModel = null;
+  for (const model of attempts) {
+    if (model === lastModel && lastStatus !== 503 && lastStatus !== 'thinking') continue;
+    if (model === lastModel && lastStatus === 503) await new Promise(r => setTimeout(r, 2500));
+    lastModel = model;
+
+    const left = GEMINI_TOTAL_MS - (Date.now() - startedAt);
+    if (left < 20000) { lastStatus = 504; break; }   // sem tempo para outra tentativa
+
+    // Pensar pouco = responde bem mais rápido (o site não precisa de raciocínio longo)
+    const generationConfig = { maxOutputTokens: 24576 };
+    if (!noThinkingConfig.has(model)) generationConfig.thinkingConfig = { thinkingLevel: 'low' };
+
     let geminiRes;
     try {
       geminiRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
@@ -183,14 +202,23 @@ async function callGemini(systemPrompt, userText) {
         body: JSON.stringify({
           system_instruction: { parts: [{ text: systemPrompt }] },
           contents: [{ parts: [{ text: userText }] }],
-          generationConfig: { maxOutputTokens: 24576, temperature: 0.7 },
+          generationConfig,
         }),
-        signal: AbortSignal.timeout(110000),
+        signal: AbortSignal.timeout(Math.min(GEMINI_CALL_MS, left)),
       });
     } catch (err) {
       console.error(`Gemini ${model} sem resposta:`, err.message);
       lastStatus = 504;
       continue;
+    }
+    // Modelo não aceita thinkingLevel: tenta de novo sem ele
+    if (geminiRes.status === 400 && generationConfig.thinkingConfig) {
+      const body = await geminiRes.clone().text().catch(() => '');
+      if (/thinking/i.test(body)) {
+        noThinkingConfig.add(model);
+        lastStatus = 'thinking';
+        continue;
+      }
     }
     if (geminiRes.ok) {
       data = await geminiRes.json();
@@ -213,7 +241,8 @@ async function callGemini(systemPrompt, userText) {
 
   if (!data) {
     if (lastStatus === 429) return { status: 429, error: 'Limite do Gemini atingido. Tente em instantes.' };
-    if (lastStatus === 504) return { status: 504, error: 'O Gemini demorou demais. Tente de novo.' };
+    if (lastStatus === 504) return { status: 504, error: 'O Gemini está lento agora. Tente de novo em alguns minutos.' };
+    if (lastStatus === 503) return { status: 503, error: 'O Gemini está cheio agora. Tente de novo em alguns minutos.' };
     return { status: 500, error: 'Erro ao chamar o Gemini. Tente novamente.' };
   }
   let html = data.__text;
@@ -614,6 +643,10 @@ app.post('/checkout/confirm', authRequired, async (req, res) => {
 
 // ── Visual animado (plano Empresa) ────────────────────────────────────────
 // O site publicado não roda JavaScript, então tudo é feito só com CSS.
+// DESLIGADO a pedido: os sites voltam a ser gerados como antes.
+// Para ligar de novo, troque false por true.
+const ANIMATIONS_ON = false;
+
 const ANIMATION_RULES = `
 
 VISUAL PREMIUM ANIMADO (obrigatório):
@@ -691,7 +724,7 @@ app.post('/generate', generateLimiter, authRequired, upload.single('logo'), asyn
     : '';
 
   // Visual animado premium: só no plano Empresa
-  const animRules = userPlan === 'empresa' ? ANIMATION_RULES : '';
+  const animRules = ANIMATIONS_ON && userPlan === 'empresa' ? ANIMATION_RULES : '';
 
   const systemPrompt = `Você é um desenvolvedor web expert. Gere um site HTML completo, profissional e bonito.${animRules}
 
@@ -1237,7 +1270,7 @@ app.post('/sites/:id/ai', generateLimiter, authRequired, async (req, res) => {
     const baseHtml = typeof draftHtml === 'string' && draftHtml.trim() ? draftHtml : r.rows[0].html;
     const { clean, images } = stripImages(removeBranding(baseHtml));
 
-    const wantsAnim = user.plan === 'empresa' && /anima|moderno|movimento|efeito|premium/i.test(cleanInstruction);
+    const wantsAnim = ANIMATIONS_ON && user.plan === 'empresa' && /anima|moderno|movimento|efeito|premium/i.test(cleanInstruction);
     const systemPrompt = `Você é um desenvolvedor web expert. Você recebe um site HTML completo e um pedido de alteração.${wantsAnim ? ANIMATION_RULES : ''}
 
 REGRAS:
