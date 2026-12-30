@@ -13,13 +13,13 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black" />
   <meta name="apple-mobile-web-app-title" content="SiteGen" />
-  <link rel="stylesheet" href="frontend/css/style.css?v=39" />
+  <link rel="stylesheet" href="frontend/css/style.css?v=40" />
 </head>
 <body>
 
-  <!-- NATAL (some sozinho em 26/12) -->
+  <!-- ANO NOVO (some sozinho depois de 05/01/2027) -->
   <div class="xmas-bar" id="xmasBar" style="display:none">
-    🎄 Natal: <strong>20% off no plano Empresa</strong> com o cupom <code>NATAL20</code>
+    🎆 Ano Novo: <strong>20% off no plano Empresa</strong> com o cupom <code>ANONOVO</code>
     <button class="xmas-bar-btn" onclick="handleCheckout('empresa')">Quero o desconto</button>
   </div>
   <div class="xmas-snow" id="xmasSnow" aria-hidden="true"></div>
@@ -29,7 +29,7 @@
     <div class="nav-inner">
       <!-- ESQUERDA: logo + olá -->
       <div class="nav-left">
-        <a href="#" class="nav-logo-link" aria-label="SiteGen, voltar ao topo"><img class="logo" src="frontend/img/logo-natal.png" alt="SiteGen" style="height:36px;width:auto;" /></a>
+        <a href="#" class="nav-logo-link" aria-label="SiteGen, voltar ao topo"><img class="logo" src="frontend/img/logo-normal.png" alt="SiteGen" style="height:28px;width:auto;" /></a>
         <div class="nav-hello" id="navHello" style="display:none">
           <button class="nav-avatar" id="navAvatar" onclick="pickAvatar()" title="Trocar foto de perfil" aria-label="Trocar foto de perfil"></button>
           <div class="nav-hello-text">
@@ -85,7 +85,7 @@
       </div>
       <p class="hero-hint">Grátis para testar · Sem cartão de crédito</p>
       <div class="xmas-count" id="xmasCount" style="display:none">
-        <p>🎅 Promoção de Natal do plano Empresa acaba em:</p>
+        <p>🎆 Promoção de Ano Novo do plano Empresa acaba em:</p>
         <div class="xmas-count-boxes">
           <div><strong id="xmasDays">0</strong><span>dias</span></div>
           <div><strong id="xmasHours">00</strong><span>horas</span></div>
@@ -372,11 +372,11 @@
           <button class="btn-primary btn-full" onclick="handleCheckout('pro')">Assinar Pro</button>
         </div>
         <div class="pricing-card">
-          <div class="pricing-badge xmas-only" style="display:none">🎄 20% off no Natal</div>
+          <div class="pricing-badge xmas-only" style="display:none">🎆 20% off no Ano Novo</div>
           <h3>Empresa</h3>
           <div class="price" data-mensal="R$ 199<span>/mês</span>" data-anual="R$ 1.990<span>/ano</span>">R$ 199<span>/mês</span></div>
           <p class="price-desc billing-note" data-mensal="" data-anual="Sai R$ 165,83 por mês"></p>
-          <p class="price-desc xmas-only" style="display:none" data-mensal="Com <code>NATAL20</code>: R$ 159,20 por mês" data-anual="Com <code>NATAL20</code>: R$ 1.592,00 no 1º ano">Com <code>NATAL20</code>: R$ 159,20 por mês</p>
+          <p class="price-desc xmas-only" style="display:none" data-mensal="Com <code>ANONOVO</code>: R$ 159,20 por mês" data-anual="Com <code>ANONOVO</code>: R$ 1.592,00 no 1º ano">Com <code>ANONOVO</code>: R$ 159,20 por mês</p>
           <p class="price-desc">Para agências</p>
           <ul>
             <li>✓ Tudo do Pro</li>
@@ -527,7 +527,7 @@
   <!-- FOOTER -->
   <footer class="footer">
     <div class="container footer-inner">
-      <img class="logo" src="frontend/img/logo-natal.png" alt="SiteGen" style="height:36px;width:auto;" />
+      <img class="logo" src="frontend/img/logo-normal.png" alt="SiteGen" style="height:28px;width:auto;" />
       <p>© 2026 SiteGen. Todos os direitos reservados.</p>
       <div class="footer-links">
         <a href="termos.html">Termos</a>
@@ -648,7 +648,7 @@
   <!-- TOAST -->
   <div class="toast" id="toast"></div>
 
-  <script src="frontend/js/app.js?v=39"></script>
+  <script src="frontend/js/app.js?v=40"></script>
   <!--Start of Tawk.to Script-->
   <script type="text/javascript">
   var Tawk_API=Tawk_API||{}, Tawk_LoadStart=new Date();

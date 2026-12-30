@@ -2012,9 +2012,10 @@ if (params.get('cancelado')) {
 }
 
 // ═════════════════════════════════════════════
-//   NATAL — liga até 26/12/2026 00:00 (Brasília) e some sozinho
+//   PROMOÇÃO DE ANO NOVO — vale até 05/01/2027 (liga e some sozinho)
+//   Para uma promoção nova: troque a data abaixo e os textos no index.html
 // ═════════════════════════════════════════════
-const XMAS_END = new Date('2026-12-26T00:00:00-03:00');
+const XMAS_END = new Date('2027-01-06T00:00:00-03:00');   // 06/01 às 00:00 = vale até o fim do dia 05/01
 
 function startChristmas() {
   if (Date.now() >= XMAS_END.getTime()) return;
@@ -2037,20 +2038,24 @@ function startChristmas() {
   tick();
   setInterval(tick, 1000);
 
-  // Neve (não roda se a pessoa pediu menos movimento no aparelho)
+  // Confete dourado e colorido (não roda se a pessoa pediu menos movimento no aparelho)
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const snow  = document.getElementById('xmasSnow');
-  const count = window.innerWidth < 700 ? 18 : 35;
+  const snow   = document.getElementById('xmasSnow');
+  const colors = ['#C59B43', '#E6C87A', '#ffffff', '#f43f5e', '#38bdf8', '#a78bfa'];
+  const count  = window.innerWidth < 700 ? 22 : 42;
   for (let i = 0; i < count; i++) {
     const f = document.createElement('span');
-    f.className = 'xmas-flake';
-    f.textContent = '❄';
+    f.className = 'xmas-flake ny-confetti';
+    const size = 6 + Math.random() * 7;
+    f.style.width  = size + 'px';
+    f.style.height = (size * (1.2 + Math.random())) + 'px';
+    f.style.background = colors[Math.floor(Math.random() * colors.length)];
+    f.style.borderRadius = Math.random() < 0.3 ? '50%' : '2px';
     f.style.left = Math.random() * 100 + 'vw';
-    f.style.fontSize = (8 + Math.random() * 10) + 'px';
-    f.style.opacity = (0.3 + Math.random() * 0.5).toFixed(2);
-    f.style.setProperty('--drift', (Math.random() * 80 - 40) + 'px');
-    f.style.animationDuration = (8 + Math.random() * 10) + 's';
-    f.style.animationDelay = (-Math.random() * 18) + 's';
+    f.style.opacity = (0.55 + Math.random() * 0.4).toFixed(2);
+    f.style.setProperty('--drift', (Math.random() * 120 - 60) + 'px');
+    f.style.animationDuration = (7 + Math.random() * 8) + 's, ' + (2 + Math.random() * 3) + 's';
+    f.style.animationDelay = (-Math.random() * 15) + 's, 0s';
     snow.appendChild(f);
   }
 }

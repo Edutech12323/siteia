@@ -928,3 +928,7 @@ a { color: inherit; text-decoration: none; }
 .h3d-color input { width: 36px; height: 36px; border: 1px solid #333; border-radius: 8px; background: none; padding: 2px; cursor: pointer; }
 .editor-hero3d.locked h4, .editor-hero3d.locked .editor-hint { opacity: .6; }
 @media (max-width: 900px) { .hero3d-form { grid-template-columns: 1fr 1fr; } }
+
+/* ── ANO NOVO: confete (usa a queda do .xmas-flake) ── */
+.xmas-flake.ny-confetti { font-size: 0; top: -24px; animation-name: xmas-fall, ny-spin; animation-timing-function: linear, linear; animation-iteration-count: infinite, infinite; }
+@keyframes ny-spin { to { rotate: 360deg; } }

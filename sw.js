@@ -6,13 +6,13 @@
    - API (Railway): nunca guarda nada (login, pagamentos e sites ficam sempre ao vivo)
    ============================================= */
 
-const CACHE = 'sitegen-v2';   // mudou: apaga a cópia velha de quem já tinha o app
+const CACHE = 'sitegen-v3';   // mudou: apaga a cópia velha de quem já tinha o app
 const CORE = [
   './',
   './index.html',
   './manifest.json',
   './frontend/img/icons/icon-192.png',
-  './frontend/img/logo-natal.png',
+  './frontend/img/logo-normal.png',
 ];
 
 self.addEventListener('install', (event) => {
