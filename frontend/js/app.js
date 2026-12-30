@@ -495,10 +495,15 @@ document.addEventListener('click', (e) => {
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeAccountMenu(); });
 
 // ── Example quick-fill ─────────────────────────
-function useExample(text) {
-  document.getElementById('heroPrompt').value = text;
+// Aceita a chave de um exemplo pronto (ex: 'odontologia', de exemplos.js) ou um texto solto
+function useExample(chaveOuTexto) {
+  const pronto = window.EXEMPLOS && window.EXEMPLOS[chaveOuTexto];
+  const box = document.getElementById('heroPrompt');
+  box.value = pronto || chaveOuTexto;
+  box.rows = pronto ? 14 : 3;   // o prompt pronto é maior: mostra tudo, sem rolar
   document.getElementById('heroPromptBox').scrollIntoView({ behavior: 'smooth', block: 'center' });
-  document.getElementById('heroPrompt').focus();
+  box.focus({ preventScroll: true });
+  if (pronto) showToast('Exemplo pronto na caixa! Troque o nome e os textos e clique em Gerar.', 5000);
 }
 
 // ── Generate site ──────────────────────────────
@@ -771,6 +776,9 @@ async function openEditor(id) {
     const check = document.getElementById('multipageCheck');
     check.disabled = !isEmpresa;
     check.checked  = isEmpresa && !!data.multipage;
+    const fxCheck = document.getElementById('effectsCheck');
+    fxCheck.disabled = !isEmpresa;
+    fxCheck.checked  = isEmpresa && data.effects !== false;
     document.getElementById('multipageUpgrade').style.display = isEmpresa ? 'none' : '';
     document.getElementById('editorSection').style.display = '';
     loadIntoEditor(data.html);
@@ -1799,6 +1807,7 @@ async function saveEditor(quiet = false) {
         html,
         title: document.getElementById('editorTitle').value,
         multipage: document.getElementById('multipageCheck').checked,
+        effects:   document.getElementById('effectsCheck').checked,
       }),
     });
     const data = await res.json();

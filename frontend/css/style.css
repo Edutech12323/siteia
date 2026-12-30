@@ -305,9 +305,11 @@ a { color: inherit; text-decoration: none; }
 /* ── EXAMPLES ── */
 .examples-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 20px;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));   /* 14 exemplos: encaixa em qualquer tela */
+  gap: 16px;
 }
+.examples-hint { text-align: center; color: var(--gray-400); font-size: 14px; max-width: 620px; margin: -20px auto 28px; line-height: 1.6; }
+.example-card:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .example-card {
   border: 1px solid #1a1a1a;
   border-radius: 16px;

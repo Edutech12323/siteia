@@ -13,7 +13,7 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black" />
   <meta name="apple-mobile-web-app-title" content="SiteGen" />
-  <link rel="stylesheet" href="frontend/css/style.css?v=40" />
+  <link rel="stylesheet" href="frontend/css/style.css?v=42" />
 </head>
 <body>
 
@@ -73,6 +73,7 @@
           id="heroPrompt"
           placeholder="Ex: Clínica odontológica moderna em São Paulo, especializada em estética dental. Queremos transmitir confiança e ter formulário de agendamento..."
           rows="3"
+          maxlength="2000"
         ></textarea>
         <div id="logoSection" style="display:none">
           <label style="font-size:13px;color:#666;display:block;margin-bottom:6px;">Logo da empresa (opcional)</label>
@@ -258,6 +259,10 @@
           </div>
           <p class="editor-hint" id="publishStatus">Use letras, números e hífen. Ex: padaria-do-ze</p>
           <label class="multipage-opt">
+            <input type="checkbox" id="effectsCheck" checked />
+            <span><strong>Efeitos e modelo 3D do seu ramo</strong> <span class="plan-tag">🏢 Empresa</span> — rastro do mouse, explosão ao clicar, barra de progresso e um modelo 3D que combina com o negócio (pet, dentista, advogado...). Aparece no site publicado, não na prévia do editor.</span>
+          </label>
+          <label class="multipage-opt">
             <input type="checkbox" id="multipageCheck" />
             <span><strong>Menu abre páginas separadas</strong> <span class="plan-tag">🏢 Empresa</span> — ex: clicar em "Produtos" abre uma aba nova só com os produtos. Vale no site publicado depois de Salvar.</span>
           </label>
@@ -296,37 +301,78 @@
   <!-- EXEMPLOS -->
   <section class="section section-alt" id="exemplos">
     <div class="container">
-      <h2 class="section-title">Sites criados por IA</h2>
+      <h2 class="section-title">Escolha um exemplo e crie o seu</h2>
+      <p class="examples-hint">Clique em um ramo: o pedido já vem pronto na caixa lá em cima. Troque o nome e os textos pelos da sua empresa e clique em Gerar.</p>
       <div class="examples-grid">
-        <div class="example-card" onclick="useExample('Clínica odontológica moderna, estética dental, agendamento online, equipe especializada, localizada em São Paulo.')">
+        <div class="example-card" role="button" tabindex="0" onclick="useExample('odontologia')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();useExample('odontologia')}">
           <div class="example-icon">🦷</div>
-          <h4>Clínica</h4>
-          <p>Odontologia</p>
+          <h4>Odontologia</h4>
+          <p>Clínica</p>
         </div>
-        <div class="example-card" onclick="useExample('Escritório de advocacia especializado em direito empresarial e trabalhista. Seriedade, experiência e resultados.')">
+        <div class="example-card" role="button" tabindex="0" onclick="useExample('advocacia')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();useExample('advocacia')}">
           <div class="example-icon">⚖️</div>
           <h4>Advocacia</h4>
           <p>Jurídico</p>
         </div>
-        <div class="example-card" onclick="useExample('Restaurante japonês autêntico com delivery. Cardápio variado, ambiente aconchegante, reservas online.')">
-          <div class="example-icon">🍱</div>
-          <h4>Restaurante</h4>
-          <p>Food & Delivery</p>
+        <div class="example-card" role="button" tabindex="0" onclick="useExample('mecanica')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();useExample('mecanica')}">
+          <div class="example-icon">🔧</div>
+          <h4>Mecânica</h4>
+          <p>Oficina</p>
         </div>
-        <div class="example-card" onclick="useExample('Loja de roupas femininas com estilo moderno e sustentável. Moda consciente, peças exclusivas, loja online.')">
-          <div class="example-icon">👗</div>
-          <h4>Moda</h4>
-          <p>E-commerce</p>
+        <div class="example-card" role="button" tabindex="0" onclick="useExample('salao')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();useExample('salao')}">
+          <div class="example-icon">✂️</div>
+          <h4>Salão e barbearia</h4>
+          <p>Beleza</p>
         </div>
-        <div class="example-card" onclick="useExample('Academia de musculação e funcional com professores especializados, planos mensais e aulas em grupo.')">
+        <div class="example-card" role="button" tabindex="0" onclick="useExample('academia')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();useExample('academia')}">
           <div class="example-icon">💪</div>
           <h4>Academia</h4>
           <p>Fitness</p>
         </div>
-        <div class="example-card" onclick="useExample('Empresa de tecnologia especializada em desenvolvimento de software sob medida, apps e consultoria em TI.')">
-          <div class="example-icon">💻</div>
-          <h4>Tecnologia</h4>
-          <p>Software</p>
+        <div class="example-card" role="button" tabindex="0" onclick="useExample('cftv')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();useExample('cftv')}">
+          <div class="example-icon">📹</div>
+          <h4>Câmeras (CFTV)</h4>
+          <p>Segurança eletrônica</p>
+        </div>
+        <div class="example-card" role="button" tabindex="0" onclick="useExample('condominio')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();useExample('condominio')}">
+          <div class="example-icon">🏢</div>
+          <h4>Condomínios</h4>
+          <p>Administração</p>
+        </div>
+        <div class="example-card" role="button" tabindex="0" onclick="useExample('seguranca')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();useExample('seguranca')}">
+          <div class="example-icon">🛡️</div>
+          <h4>Segurança</h4>
+          <p>Vigilância</p>
+        </div>
+        <div class="example-card" role="button" tabindex="0" onclick="useExample('natural')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();useExample('natural')}">
+          <div class="example-icon">🌿</div>
+          <h4>Produtos naturais</h4>
+          <p>Empório</p>
+        </div>
+        <div class="example-card" role="button" tabindex="0" onclick="useExample('restaurante')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();useExample('restaurante')}">
+          <div class="example-icon">🍽️</div>
+          <h4>Restaurante</h4>
+          <p>Delivery</p>
+        </div>
+        <div class="example-card" role="button" tabindex="0" onclick="useExample('imobiliaria')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();useExample('imobiliaria')}">
+          <div class="example-icon">🏠</div>
+          <h4>Imobiliária</h4>
+          <p>Imóveis</p>
+        </div>
+        <div class="example-card" role="button" tabindex="0" onclick="useExample('loja')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();useExample('loja')}">
+          <div class="example-icon">🛍️</div>
+          <h4>Loja</h4>
+          <p>Varejo</p>
+        </div>
+        <div class="example-card" role="button" tabindex="0" onclick="useExample('clinica')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();useExample('clinica')}">
+          <div class="example-icon">🩺</div>
+          <h4>Clínica</h4>
+          <p>Saúde</p>
+        </div>
+        <div class="example-card" role="button" tabindex="0" onclick="useExample('petshop')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();useExample('petshop')}">
+          <div class="example-icon">🐾</div>
+          <h4>Petshop</h4>
+          <p>Pets</p>
         </div>
       </div>
     </div>
@@ -386,6 +432,7 @@
             <li>✓ Carrinho: pedido completo pelo WhatsApp</li>
             <li>✓ Controle de estoque nos produtos</li>
             <li>✓ Destaque 3D do produto</li>
+            <li>✓ Efeitos e modelo 3D do seu ramo</li>
             <li>✓ Site aparece no Google</li>
             <li>✓ Copiar site com 1 clique</li>
             <li>✓ Sem o selo "Feito com SiteGen"</li>
@@ -648,7 +695,8 @@
   <!-- TOAST -->
   <div class="toast" id="toast"></div>
 
-  <script src="frontend/js/app.js?v=40"></script>
+  <script src="frontend/js/exemplos.js?v=42"></script>
+  <script src="frontend/js/app.js?v=42"></script>
   <!--Start of Tawk.to Script-->
   <script type="text/javascript">
   var Tawk_API=Tawk_API||{}, Tawk_LoadStart=new Date();

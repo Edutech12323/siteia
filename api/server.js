@@ -16,6 +16,7 @@ const { Pool }    = require('pg');
 const Stripe      = require('stripe');
 const multer      = require('multer');
 const crypto      = require('crypto');
+const path        = require('path');
 const { parse: parseHTML } = require('node-html-parser');
 
 // Sem senha forte do login, a API não liga (evita login falso)
@@ -119,6 +120,8 @@ async function initDB() {
       PRIMARY KEY (site_id, day)
     )
   `);
+  // Efeitos e 3D no site publicado (plano Empresa). Ligado por padrão; o dono pode desligar.
+  await pool.query(`ALTER TABLE sites ADD COLUMN IF NOT EXISTS effects BOOLEAN NOT NULL DEFAULT TRUE`);
   // Menu abre cada parte do site numa página separada (nova aba)
   await pool.query(`ALTER TABLE sites ADD COLUMN IF NOT EXISTS multipage BOOLEAN NOT NULL DEFAULT FALSE`);
   console.log('✦ Banco de dados pronto');
@@ -127,9 +130,10 @@ async function initDB() {
 // ── Limites por plano ─────────────────────────────────────────────────────
 const PLAN_LIMITS = { free: 1, pro: Infinity, empresa: Infinity };
 const PLAN_FEATURES = {
-  free:    { logo: false, download: false, maxSites: 0,        branding: true,  multipage: false },
-  pro:     { logo: true,  download: true,  maxSites: 5,        branding: true,  multipage: false },
-  empresa: { logo: true,  download: true,  maxSites: Infinity, branding: false, multipage: true  },
+  // effects = efeitos e modelo 3D nos sites publicados. Para dar ao Pro também: troque false por true.
+  free:    { logo: false, download: false, maxSites: 0,        branding: true,  multipage: false, effects: false },
+  pro:     { logo: true,  download: true,  maxSites: 5,        branding: true,  multipage: false, effects: false },
+  empresa: { logo: true,  download: true,  maxSites: Infinity, branding: false, multipage: true,  effects: true  },
 };
 
 // Selo "Feito com SiteGen" (some no plano Empresa)
@@ -289,6 +293,21 @@ app.use(cors({
   methods: ['GET', 'POST', 'PUT', 'DELETE'],
   allowedHeaders: ['Content-Type', 'Authorization'],
 }));
+
+// ── Arquivos de efeitos e 3D ──────────────────────────────────────────────
+// Só estes 3 arquivos (pasta api/public) são entregues. Os sites Empresa carregam eles.
+// "cross-origin": o site publicado roda isolado (sandbox) e precisa poder ler estes arquivos.
+const EFFECT_FILES = ['/efeitos.js', '/pet3d.js', '/modelos3d.js'];
+app.get(EFFECT_FILES, (req, res) => {
+  res.set({
+    'Cross-Origin-Resource-Policy': 'cross-origin',
+    'Cache-Control': 'public, max-age=3600',
+    'Content-Type': 'application/javascript; charset=utf-8',
+  });
+  res.sendFile(req.path.slice(1), { root: path.join(__dirname, 'public'), dotfiles: 'deny' }, (err) => {
+    if (err && !res.headersSent) res.status(404).type('text/plain').send('nao encontrado');
+  });
+});
 
 // ── Preços do Stripe (mensal e anual) ─────────────────────────────────────
 const PRICE_IDS = {
@@ -736,6 +755,8 @@ REGRAS:
 - Inclua seções: hero, serviços/sobre, contato
 - Meta tags SEO básicas
 - Links para fora do site (WhatsApp, redes sociais, mapas) com target="_blank" rel="noopener"
+- Use um único <h1>, no destaque (hero) da página. O SiteGen coloca o modelo 3D e os efeitos ali sozinho.
+- NÃO escreva <script> nenhum (nem Three.js): os efeitos e o 3D são adicionados pelo SiteGen
 - NÃO inclua JavaScript externo
 - Comece com <!DOCTYPE html> e termine com </html>${logoInstrucao}`;
 
@@ -838,7 +859,7 @@ app.get('/sites/:id', authRequired, async (req, res) => {
   if (!id) return res.status(400).json({ error: 'Site inválido.' });
   try {
     const user = await requirePaid(req, res); if (!user) return;
-    const r = await pool.query('SELECT id, title, html, slug, published, multipage FROM sites WHERE id = $1 AND user_id = $2', [id, user.id]);
+    const r = await pool.query('SELECT id, title, html, slug, published, multipage, effects FROM sites WHERE id = $1 AND user_id = $2', [id, user.id]);
     if (!r.rows[0]) return res.status(404).json({ error: 'Site não encontrado.' });
     res.json(r.rows[0]);
   } catch (err) {
@@ -853,16 +874,19 @@ app.put('/sites/:id', authRequired, async (req, res) => {
   if (!id) return res.status(400).json({ error: 'Site inválido.' });
   let { html, title } = req.body || {};
   let multipage = typeof req.body?.multipage === 'boolean' ? req.body.multipage : null;
+  let effects   = typeof req.body?.effects === 'boolean' ? req.body.effects : null;
   if (typeof html !== 'string' || !html.trim()) return res.status(400).json({ error: 'HTML vazio.' });
   try {
     const user = await requirePaid(req, res); if (!user) return;
     if (multipage && !PLAN_FEATURES[user.plan].multipage) multipage = null;   // só Empresa liga
+    if (!PLAN_FEATURES[user.plan].effects) effects = null;                    // só Empresa mexe nos efeitos
     html = PLAN_FEATURES[user.plan].branding ? addBranding(html) : removeBranding(html);
     const safeTitle = typeof title === 'string' && title.trim() ? title.trim().slice(0, 80) : null;
     const r = await pool.query(
-      `UPDATE sites SET html = $1, title = COALESCE($2, title), multipage = COALESCE($5, multipage), updated_at = NOW()
+      `UPDATE sites SET html = $1, title = COALESCE($2, title), multipage = COALESCE($5, multipage),
+              effects = COALESCE($6, effects), updated_at = NOW()
        WHERE id = $3 AND user_id = $4 RETURNING id`,
-      [html, safeTitle, id, user.id, multipage]
+      [html, safeTitle, id, user.id, multipage, effects]
     );
     if (!r.rows[0]) return res.status(404).json({ error: 'Site não encontrado.' });
     res.json({ ok: true });
@@ -1196,6 +1220,96 @@ app.get('/:slug/pedido', async (req, res) => {
   }
 });
 
+// ── Efeitos e modelo 3D do ramo (plano Empresa) ──
+// Os scripts entram na hora de mostrar o site, então valem também para os sites que já existem.
+// Sem acento e em minúsculas: "Padaria" e "padaria" contam igual.
+const semAcento = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+// [tema, palavras que identificam o ramo]. Os temas são os de api/public/modelos3d.js
+const TEMAS_3D = [
+  ['pet',          /\bpets?\b|petshop|cachorr|\bgatos?\b|veterin|racao|racoes|banho e tosa/g],
+  ['odontologia',  /odont|dentist|dental|ortodont|clareamento|implante/g],
+  ['advocacia',    /advoca|juridic|direito|tribunal|trabalhista/g],
+  ['mecanica',     /mecanic|oficina|auto ?pecas|funilaria|borracharia|automotiv|\bcarros?\b/g],
+  ['salao',        /salao|barbear|cabeleir|manicure|estetica|beleza|esmalteria|sobrancelha/g],
+  ['academia',     /academia|musculacao|crossfit|pilates|fitness|personal trainer|treino/g],
+  ['cftv',         /cftv|camera|monitoramento|videomonitor/g],
+  ['condominio',   /condomin|portaria|zeladoria|sindic|facilities/g],
+  ['seguranca',    /seguranca|vigilan|alarme|vigia|escolta|\bguarda\b/g],
+  ['natural',      /natural|floricult|florista|jardin|organic|horta|\bplantas?\b|fitoterap/g],
+  ['restaurante',  /restaurante|pizzaria|lanchonete|hamburguer|padaria|cafeteria|confeitaria|marmita|churrasc|sushi|cardapio/g],
+  ['imobiliaria',  /imobili|corretor|imoveis|aluguel|incorporadora/g],
+  ['loja',         /\bloja\b|\bmoda\b|roupa|boutique|calcado|acessorios|variedades/g],
+  ['clinica',      /clinica|saude|psicolog|medic|fisioterap|nutricion|consultorio|terapia/g],
+];
+
+function detectTheme(root) {
+  const partes = [
+    root.querySelector('title')?.text,
+    ...root.querySelectorAll('h1,h2,h3').map(e => e.text),
+    String(root.querySelector('body')?.text || '').slice(0, 4000),
+  ];
+  const texto = semAcento(partes.join(' '));
+  let melhor = null, pontos = 0;
+  for (const [tema, re] of TEMAS_3D) {
+    const n = (texto.match(re) || []).length;
+    if (n > pontos) { pontos = n; melhor = tema; }
+  }
+  return melhor;   // null = ramo não reconhecido: só os efeitos, sem modelo 3D
+}
+
+// Cor principal do site: variável de cor do CSS, ou a cor viva mais usada
+function siteColor(html) {
+  const css = [...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi)].map(m => m[1]).join('\n');
+  const hex = (h) => {
+    h = h.replace('#', '').toLowerCase();
+    if (h.length === 3) h = h.split('').map(c => c + c).join('');
+    return /^[0-9a-f]{6}$/.test(h) ? '#' + h : null;
+  };
+  const nomeada = css.match(/--(?:primary|accent|brand|main|cor-principal|cor-primaria|color-primary)[\w-]*\s*:\s*(#[0-9a-f]{3,6})\b/i);
+  if (nomeada && hex(nomeada[1])) return hex(nomeada[1]);
+  const conta = {};
+  for (const m of css.matchAll(/#([0-9a-f]{6}|[0-9a-f]{3})\b/gi)) {
+    const c = hex(m[1]); if (!c) continue;
+    const r = parseInt(c.slice(1, 3), 16), g = parseInt(c.slice(3, 5), 16), b = parseInt(c.slice(5, 7), 16);
+    if (Math.max(r, g, b) - Math.min(r, g, b) < 40) continue;   // cinza, branco e preto não contam
+    conta[c] = (conta[c] || 0) + 1;
+  }
+  const top = Object.entries(conta).sort((a, b) => b[1] - a[1])[0];
+  return top ? top[0] : '#e05263';
+}
+
+function applyEffects(html) {
+  if (html.includes('efeitos.js')) return { html, added: false };   // já tem: não repete
+  const root = parseHTML(html, { comment: true });
+  const body = root.querySelector('body');
+  if (!body) return { html, added: false };
+
+  const cor   = siteColor(html);
+  const tema  = detectTheme(root);
+  const ehPet = tema === 'pet';
+
+  // O modelo 3D entra no destaque (hero), onde está o primeiro <h1>
+  if (tema) {
+    const caixa = ehPet
+      ? '<div id="pet3d" style="max-width:480px;margin:auto"></div>'
+      : `<div data-3d="${tema}" style="max-width:480px;margin:auto"></div>`;
+    const h1 = root.querySelector('h1');
+    if (h1) {
+      let hero = h1;
+      while (hero.parentNode && hero.parentNode !== body && hero.parentNode.tagName !== 'MAIN' && hero.parentNode.tagName) hero = hero.parentNode;
+      hero.insertAdjacentHTML(hero === h1 ? 'afterend' : 'beforeend', caixa);
+    } else {
+      body.insertAdjacentHTML('afterbegin', caixa);
+    }
+  }
+  const scripts =
+    `<script src="/efeitos.js" data-tema="${ehPet ? 'pet' : 'geral'}" data-cor="${cor}"></script>` +
+    (ehPet ? '<script src="/pet3d.js"></script>' : tema ? '<script src="/modelos3d.js"></script>' : '');
+  body.insertAdjacentHTML('beforeend', scripts);
+  return { html: root.toString(), added: true, tema, cor };
+}
+
 // Link antigo (/s/nome) continua funcionando; o novo é só /nome (registrado no fim)
 app.get('/s/:slug', servePublicSite);
 
@@ -1213,7 +1327,7 @@ async function servePublicSite(req, res) {
   const slug = String(req.params.slug || '').toLowerCase();
   if (!SLUG_RE.test(slug)) return res.status(404).send(OFFLINE_PAGE);
   try {
-    const site = (await pool.query('SELECT id, user_id, title, html, multipage FROM sites WHERE slug = $1 AND published = TRUE', [slug])).rows[0];
+    const site = (await pool.query('SELECT id, user_id, title, html, multipage, effects FROM sites WHERE slug = $1 AND published = TRUE', [slug])).rows[0];
     if (!site) return res.status(404).send(OFFLINE_PAGE);
     // Só fica no ar enquanto o dono tiver plano pago
     const ctx = await getContext(site.user_id);
@@ -1242,13 +1356,27 @@ async function servePublicSite(req, res) {
     const url = `https://${host}/${slug}${page ? '/' + page : ''}`;
     try { html = applySEO(html, { indexable: isEmpresa, url, fallbackTitle: site.title }); }
     catch (err) { console.error('SEO error:', err.message); }
+    let hasCart = false;
     if (isEmpresa) {
       const cart = prepareCart(html, slug);
       html = cart.html;
-      if (cart.hasCart) {
-        res.set('Content-Security-Policy',
-          `sandbox allow-popups allow-popups-to-escape-sandbox allow-forms; ${CSP_BASE}; form-action 'self' https://${host} https://wa.me https://api.whatsapp.com`);
-      }
+      hasCart = cart.hasCart;
+    }
+
+    // Efeitos e 3D: só plano Empresa, só na página principal, e só se o dono não desligou
+    let hasEffects = false;
+    if (PLAN_FEATURES[ctx.plan]?.effects && site.effects !== false && !page) {
+      try { const fx = applyEffects(html); html = fx.html; hasEffects = fx.added; }
+      catch (err) { console.error('Effects error:', err.message); }
+    }
+
+    // Proteção da página: sem scripts, a não ser os 3 arquivos do SiteGen e a biblioteca 3D
+    if (hasCart || hasEffects) {
+      const flags = 'allow-popups allow-popups-to-escape-sandbox' + (hasCart ? ' allow-forms' : '') + (hasEffects ? ' allow-scripts' : '');
+      let csp = `sandbox ${flags}; ${CSP_BASE}`;
+      if (hasEffects) csp += "; script-src 'self' https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js";
+      if (hasCart)    csp += `; form-action 'self' https://${host} https://wa.me https://api.whatsapp.com`;
+      res.set('Content-Security-Policy', csp);
     }
     countVisit(req, site.id);
     res.send(openLinksInNewTab(html));
