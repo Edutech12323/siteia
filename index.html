@@ -13,7 +13,8 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black" />
   <meta name="apple-mobile-web-app-title" content="SiteGen" />
-  <link rel="stylesheet" href="frontend/css/style.css?v=42" />
+  <link rel="stylesheet" href="frontend/css/style.css?v=43" />
+<link rel="stylesheet" href="frontend/css/hero-demo.css?v=43" />
 </head>
 <body>
 
@@ -62,6 +63,7 @@
   <!-- HERO -->
   <section class="hero">
     <div class="hero-inner">
+      <div class="hd-pill"><b>NOVO</b> Carrinho no WhatsApp e estoque</div>
       <div class="hero-badge">✦ Powered by IA</div>
       <h1>Descreva sua empresa.<br><span>A IA cria seu site.</span></h1>
       <p class="hero-sub">
@@ -85,6 +87,22 @@
         </button>
       </div>
       <p class="hero-hint">Grátis para testar · Sem cartão de crédito</p>
+      <div class="hd-stage" id="hdStage" aria-hidden="true">
+        <div class="hd-win">
+          <div class="hd-bar"><i class="hd-dot"></i><i class="hd-dot"></i><i class="hd-dot"></i><div class="hd-url" id="hdUrl">sitegen.up.railway.app/feliz-pet</div></div>
+          <div class="hd-site" id="hdSite">
+            <div class="hd-glow"></div>
+            <div class="hd-nav"><div class="hd-logo"></div><div class="hd-name" id="hdName">Feliz Pet</div><div class="hd-lines"><i></i><i></i><i></i></div></div>
+            <h2 class="hd-h" id="hdH">Seu pet bem cuidado</h2>
+            <p class="hd-p" id="hdP">Ração, higiene, brinquedos e banho e tosa em um só lugar.</p>
+            <span class="hd-btn">Falar no WhatsApp</span>
+            <div class="hd-cards" id="hdCards"></div>
+          </div>
+        </div>
+        <div class="hd-chip hd-c1"><svg viewBox="0 0 24 24"><path d="M21 11.5a8.4 8.4 0 01-12.4 7.4L3 21l2.2-5.4A8.4 8.4 0 1121 11.5z"/></svg>Pedido chegou no WhatsApp</div>
+        <div class="hd-chip hd-c2"><svg viewBox="0 0 24 24"><path d="M21 8l-9-5-9 5v8l9 5 9-5V8z"/><path d="M3.3 7L12 12l8.7-5M12 22V12"/></svg>Modelo 3D do seu ramo</div>
+        <div class="hd-chip hd-c3"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.3-4.3"/></svg>Aparece no Google</div>
+      </div>
       <div class="xmas-count" id="xmasCount" style="display:none">
         <p>🎆 Promoção de Ano Novo do plano Empresa acaba em:</p>
         <div class="xmas-count-boxes">
@@ -695,8 +713,9 @@
   <!-- TOAST -->
   <div class="toast" id="toast"></div>
 
-  <script src="frontend/js/exemplos.js?v=42"></script>
-  <script src="frontend/js/app.js?v=42"></script>
+  <script src="frontend/js/exemplos.js?v=43"></script>
+  <script src="frontend/js/app.js?v=43"></script>
+<script src="frontend/js/hero-demo.js?v=43"></script>
   <!--Start of Tawk.to Script-->
   <script type="text/javascript">
   var Tawk_API=Tawk_API||{}, Tawk_LoadStart=new Date();
